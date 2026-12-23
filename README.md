@@ -136,6 +136,12 @@ Coverage is reported, with no minimum:
 
 The backend report covers all modules together, so the tests in `app` count toward `core` and `infra`.
 
+Mutation tests check that the `core` tests fail when the code is wrong. Run them on demand, in `backend/`; the report is in `backend/core/target/pit-reports/`:
+
+```sh
+mvn -B -pl core test-compile org.pitest:pitest-maven:mutationCoverage
+```
+
 End-to-end tests run in Chromium against the database, backend and UI dev server, starting whichever is not already running. They need the root `.env` and Docker. In `e2e/`:
 
 ```sh
