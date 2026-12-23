@@ -5,6 +5,9 @@
 
 // one line per part in use
 @forward 'bulma/sass/base';
+@forward 'bulma/sass/elements/button';
+@forward 'bulma/sass/elements/loader';
+@forward 'bulma/sass/elements/notification';
 @forward 'bulma/sass/elements/title';
 @forward 'bulma/sass/components/navbar';
 @forward 'bulma/sass/layout/section';

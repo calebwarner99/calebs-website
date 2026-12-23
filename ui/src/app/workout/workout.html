@@ -1,1 +1,46 @@
-<p>workout works!</p>
+@if (list.isLoading()) {
+  <ng-container [ngTemplateOutlet]="loading" />
+} @else if (list.error()) {
+  <div class="notification is-danger" role="alert">
+    <p class="block">Could not load the Workouts.</p>
+    <button type="button" class="button" (click)="list.reload()">Retry</button>
+  </div>
+} @else if (list.hasValue()) {
+  @if (list.value().length === 0) {
+    <p>There are no Workouts yet.</p>
+  } @else if (selectedId() === undefined) {
+    <h1 class="title">Workouts</h1>
+    <div class="buttons">
+      @for (summary of list.value(); track summary.id) {
+        <button type="button" class="button" (click)="selectedId.set(summary.id)">
+          {{ summary.name }}
+        </button>
+      }
+    </div>
+  } @else {
+    @if (several()) {
+      <button type="button" class="button block" (click)="selectedId.set(undefined)">
+        All Workouts
+      </button>
+    }
+    @if (workout.isLoading()) {
+      <ng-container [ngTemplateOutlet]="loading" />
+    } @else if (workout.error()) {
+      <div class="notification is-danger" role="alert">
+        <p class="block">Could not load the Workout.</p>
+        <button type="button" class="button" (click)="workout.reload()">Retry</button>
+      </div>
+    } @else if (workout.hasValue()) {
+      <h1 class="title">{{ workout.value().name }}</h1>
+      <button type="button" class="button is-primary is-large block">Start Workout</button>
+      <p>Click the timer or press Space or Enter to pause and resume.</p>
+    }
+  }
+}
+
+<ng-template #loading>
+  <div role="status">
+    <span class="loader is-inline-block" aria-hidden="true"></span>
+    Loading…
+  </div>
+</ng-template>
