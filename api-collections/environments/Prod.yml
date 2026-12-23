@@ -1,1 +1,5 @@
 name: Prod
+variables:
+  - name: base_url
+    value: https://api.calebwarner.xyz
+    description: ""
