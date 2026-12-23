@@ -32,6 +32,10 @@ Load only the parts in use; do not import `bulma.min.css`. Add a line to `ui/src
 @use "bulma/sass/utilities" with (
   $primary: #00695c // example color
 );
+@use "bulma/sass/utilities/css-variables" as cv;
+@use "bulma/sass/themes/light";
+@use "bulma/sass/themes/dark";
+@use "bulma/sass/themes/setup";
 
 // one line per part in use
 @forward "bulma/sass/base";
@@ -41,8 +45,13 @@ Load only the parts in use; do not import `bulma.min.css`. Add a line to `ui/src
 @forward "bulma/sass/grid/columns";
 @forward "bulma/sass/form";
 
-// required: gives CSS variables their values
-@forward "bulma/sass/themes";
+// required: gives CSS variables their values. Light holds the base values, dark overrides the colors.
+// Importing all themes instead triples the CSS.
+:root {
+  @include light.light-theme;
+  @include dark.dark-theme;
+  @include setup.setup-theme;
+}
 ```
 
 ### Excel export (Finance Review)
