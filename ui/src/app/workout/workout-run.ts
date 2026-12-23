@@ -115,6 +115,18 @@ export class WorkoutRun {
     }
   }
 
+  /** Skips forward, or rewinds when negative, within the whole Workout. */
+  protected seek(seconds: number) {
+    this.now.set(Date.now());
+    const status = this.status();
+    if (status === 'ready') return;
+    const soughtMs = this.elapsedMs() + seconds * 1000;
+    this.bankedMs.set(Math.max(0, Math.min(this.totalMs(), soughtMs)));
+    // Rewinding from "Workout Complete" resumes, however the end was reached.
+    const resumes = status === 'done' && seconds < 0;
+    if (resumes || this.runningSince() !== undefined) this.runningSince.set(this.now());
+  }
+
   protected reset() {
     this.started.set(false);
     this.bankedMs.set(0);
@@ -123,6 +135,12 @@ export class WorkoutRun {
 
   protected onKeydown(event: KeyboardEvent) {
     if (event.key === 'Escape') return this.reset();
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      // With a modifier it is the browser's, such as Alt+Left to go back.
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      return this.seek(event.key === 'ArrowLeft' ? -5 : 5);
+    }
     if (event.key !== ' ' && event.key !== 'Enter') return;
     // A focused button or link acts on the key itself.
     if ((event.target as Element).closest('button, a')) return;

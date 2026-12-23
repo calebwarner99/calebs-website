@@ -279,6 +279,152 @@ describe('Workout Timer', () => {
       }
     }
 
+    it('skips five seconds forward with +5s, on into the next Exercise', async () => {
+      await openStartScreen();
+      await click('Start Workout');
+      wait(3);
+
+      await click('+5s');
+      expect(shown()).toEqual(['57s', 'Crunch', 'Next: Plank']);
+
+      wait(54);
+      await click('+5s');
+      expect(shown()).toEqual(['28s', 'Plank', 'Next: —']);
+      wait(1);
+      expect(text('.time-left')).toBe('27s');
+    });
+
+    it('rewinds five seconds with −5s, back into the previous Exercise', async () => {
+      await openStartScreen();
+      await click('Start Workout');
+      wait(67);
+
+      await click('−5s');
+      expect(shown()).toEqual(['3s', 'Crunch', 'Next: Plank']);
+      wait(1);
+      expect(text('.time-left')).toBe('2s');
+    });
+
+    it('stops rewinding at the start of the Workout', async () => {
+      await openStartScreen();
+      await click('Start Workout');
+      wait(2);
+
+      await click('−5s');
+      await click('−5s');
+      expect(shown()).toEqual(['1:05', 'Crunch', 'Next: Plank']);
+      wait(1);
+      expect(text('.time-left')).toBe('1:04');
+    });
+
+    it('seeks with the Left and Right arrows, without scrolling the page', async () => {
+      await openStartScreen();
+      await click('Start Workout');
+      wait(10);
+
+      expect(press('ArrowRight').defaultPrevented).toBe(true);
+      expect(text('.time-left')).toBe('50s');
+      expect(press('ArrowLeft').defaultPrevented).toBe(true);
+      expect(text('.time-left')).toBe('55s');
+      // Focus stays on a clicked button, and arrows do nothing to a button.
+      press('ArrowRight', button('Reset')!);
+      expect(text('.time-left')).toBe('50s');
+    });
+
+    it('leaves arrows held with a modifier key to the browser', async () => {
+      await openStartScreen();
+      await click('Start Workout');
+      wait(10);
+
+      for (const modifier of ['altKey', 'ctrlKey', 'metaKey']) {
+        const event = new KeyboardEvent('keydown', {
+          key: 'ArrowLeft',
+          [modifier]: true,
+          cancelable: true,
+        });
+        document.dispatchEvent(event);
+        TestBed.tick();
+        expect(event.defaultPrevented).toBe(false);
+      }
+
+      expect(text('.time-left')).toBe('55s');
+    });
+
+    it('seeks while paused and stays paused', async () => {
+      await openStartScreen();
+      await click('Start Workout');
+      wait(10);
+      await clickTimer();
+
+      await click('+5s');
+      press('ArrowRight');
+      await click('−5s');
+      wait(20);
+      expect(paused()).toBe(true);
+      expect(text('.time-left')).toBe('50s');
+
+      await clickTimer();
+      wait(1);
+      expect(text('.time-left')).toBe('49s');
+    });
+
+    for (const state of ['running', 'paused']) {
+      it(`shows the Workout is complete when skipping past the end while ${state}`, async () => {
+        await openStartScreen();
+        await click('Start Workout');
+        wait(92);
+        if (state === 'paused') await clickTimer();
+
+        await click('+5s');
+        await click('+5s');
+        wait(10);
+
+        expect(page.textContent).toContain('Workout Complete');
+        expect(page.textContent).toContain('−5s re-enters the last Exercise');
+        expect(shown()).toEqual(['0s', 'Plank', 'Next: —']);
+      });
+    }
+
+    for (const [how, finish] of [
+      ['running out of time', async () => wait(95)],
+      [
+        'a skip while paused',
+        async () => {
+          wait(92);
+          await clickTimer();
+          await click('+5s');
+        },
+      ],
+    ] as const) {
+      it(`resumes five seconds before the end on a rewind, after ${how}`, async () => {
+        await openStartScreen();
+        await click('Start Workout');
+        await finish();
+        wait(10);
+
+        await click('−5s');
+        expect(page.querySelector('.overlay')).toBeNull();
+        expect(shown()).toEqual(['5s', 'Plank', 'Next: —']);
+        wait(1);
+        expect(text('.time-left')).toBe('4s');
+      });
+    }
+
+    it('ignores rewind and skip before Start', async () => {
+      await openStartScreen();
+
+      await click('+5s');
+      press('ArrowRight');
+      await click('−5s');
+      press('ArrowLeft');
+      wait(10);
+
+      expect(button('Start Workout')).toBeDefined();
+      expect(shown()).toEqual(['1:05', 'Crunch', 'Next: Plank']);
+      await click('Start Workout');
+      expect(text('.time-left')).toBe('1:05');
+    });
+
     describe('keeping the screen awake', () => {
       /** How many wake locks the browser is holding for the page. */
       let held: number;

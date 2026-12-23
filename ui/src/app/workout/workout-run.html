@@ -18,11 +18,14 @@
   } @else if (status() === 'done') {
     <div class="overlay">
       <p class="title">Workout Complete</p>
+      <p>−5s re-enters the last Exercise.</p>
     </div>
   }
 </div>
 
 <!-- Outside the timer, so no overlay covers it. -->
 <div class="controls">
+  <button type="button" class="button" (click)="seek(-5)">−5s</button>
   <button type="button" class="button is-danger is-outlined" (click)="reset()">Reset</button>
+  <button type="button" class="button" (click)="seek(5)">+5s</button>
 </div>
