@@ -17,7 +17,7 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 - UI test and format: Vitest, jsdom, Prettier.
 - Backend: Java 25, Spring Boot 4.2 (Web MVC, Validation, Actuator), Maven 3.10 multi-module. Tests: Spring Boot test starters.
 - Database: PostgreSQL. Neon (prod), Docker `postgres:18` (local). Flyway owns the schema; Spring Data JDBC reads it (`docs/adr/0001-spring-data-jdbc.md`).
-- Hosting: Cloudflare Pages (UI), Render with Docker (backend, Eclipse Temurin 25), Cloudflare DNS.
+- Hosting: Cloudflare Workers with static assets (UI, `ui/wrangler.jsonc`), Render with Docker (backend, Eclipse Temurin 25), Cloudflare DNS.
 
 ## Commands
 

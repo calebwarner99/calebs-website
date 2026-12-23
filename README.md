@@ -6,7 +6,7 @@ Personal site hosting several applets behind one navbar: Finance Review, Vehicle
 
 | Part | Tech | Hosting |
 |---|---|---|
-| `ui/` | Angular 22, static SPA | Cloudflare Pages |
+| `ui/` | Angular 22, static SPA | Cloudflare Workers (static assets) |
 | `backend/` | Java 25, Spring Boot 4.2, Maven multi-module | Render (Docker) |
 | Database | PostgreSQL | Neon (prod), Docker (local) |
 
@@ -125,7 +125,7 @@ docker push <registry>/<image>:<tag>
 
 The app listens on `PORT` (default 8080). Health check path: `/actuator/health`.
 
-**UI (Cloudflare Pages).** Root directory `ui`, build command `npx ng build`, output directory `dist/ui/browser`.
-`ui/public/_redirects` handles deep links.
+**UI (Cloudflare Workers).** Root directory `ui`, build command `npx ng build`, deploy command `npx wrangler deploy`.
+`ui/wrangler.jsonc` sets the output directory and handles deep links.
 
-**DNS (Cloudflare).** `calebwarner.xyz` to Pages, `api.calebwarner.xyz` to Render.
+**DNS (Cloudflare).** `calebwarner.xyz` as the Worker's custom domain, `api.calebwarner.xyz` to Render.
