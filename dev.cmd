@@ -1,5 +1,5 @@
 @echo off
-rem Starts the local database, backend and UI. Needs Docker running.
+rem Starts the local database, backend and UI. Starts Docker Desktop if needed.
 setlocal
 cd /d "%~dp0"
 
@@ -8,6 +8,10 @@ if not exist .env (
   exit /b 1
 )
 
+docker info >nul 2>&1 || (
+  echo Starting Docker Desktop...
+  docker desktop start --timeout 120 || exit /b 1
+)
 docker compose up -d --wait || exit /b 1
 
 cd backend

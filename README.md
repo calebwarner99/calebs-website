@@ -73,7 +73,7 @@ cp .env.example .env   # repo root; fill in values
 
 ## Run
 
-On Windows, `.\dev.cmd` from the repo root starts everything below and opens the UI. It needs Docker running.
+On Windows, `.\dev.cmd` from the repo root starts everything below and opens the UI. It starts Docker Desktop if needed.
 The backend opens in its own window; press Ctrl+C in each window to stop,
 then `docker compose stop` for the database.
 
