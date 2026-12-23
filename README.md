@@ -2,11 +2,56 @@
 
 Personal site hosting several applets behind one navbar: Finance Review, Vehicle Report, Punsite, Workout Timer. See `GLOSSARY.md` for terms.
 
+## Tech stack
+
 | Part | Tech | Hosting |
 |---|---|---|
 | `ui/` | Angular 22, static SPA | Cloudflare Pages |
 | `backend/` | Java 25, Spring Boot 4.2, Maven multi-module | Render (Docker) |
 | Database | PostgreSQL | Neon (prod), Docker (local) |
+
+| Area | Tech |
+|---|---|
+| UI language | TypeScript 6, RxJS 7 |
+| UI look and feel | Bulma (not installed yet), SCSS |
+| UI test and format | Vitest, jsdom, Prettier |
+| UI packages | npm 12, Node 26 |
+| Backend starters | Spring Web MVC, Validation, Actuator |
+| Backend tests | Spring Boot test starters |
+| Containers | Docker, Eclipse Temurin 25 images, PostgreSQL 18 (local) |
+| DNS | Cloudflare |
+| Saved data | PostgreSQL, not browser `localStorage` |
+| Login | Spring Security (not added yet) |
+
+### Bulma
+
+Load only the parts in use; do not import `bulma.min.css`. Run `npm install bulma` in `ui/`, then in `ui/src/styles.scss`:
+
+```scss
+// set colors and fonts here
+@use "bulma/sass/utilities" with (
+  $primary: #00695c // example color
+);
+
+// one line per part in use
+@forward "bulma/sass/base";
+@forward "bulma/sass/elements/button";
+@forward "bulma/sass/elements/title";
+@forward "bulma/sass/components/navbar";
+@forward "bulma/sass/grid/columns";
+@forward "bulma/sass/form";
+
+// required: gives CSS variables their values
+@forward "bulma/sass/themes";
+```
+
+### Excel export (Finance Review)
+
+Install `xlsx` when Excel export is built, not before. The npm registry stops at 0.18.5, so install from the SheetJS CDN, in `ui/`:
+
+```sh
+npm i --save https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
+```
 
 ## Setup
 

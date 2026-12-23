@@ -41,3 +41,6 @@ build/
 
 ### Secrets ###
 .env
+
+### Local plans ###
+plans/
