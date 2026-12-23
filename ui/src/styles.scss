@@ -1,1 +1,13 @@
-/* You can add global styles to this file, and also import other style files */
+// set colors and fonts here
+@use 'bulma/sass/utilities' with (
+  $primary: #00695c
+);
+
+// one line per part in use
+@forward 'bulma/sass/base';
+@forward 'bulma/sass/elements/title';
+@forward 'bulma/sass/components/navbar';
+@forward 'bulma/sass/layout/section';
+
+// required: gives CSS variables their values
+@forward 'bulma/sass/themes';

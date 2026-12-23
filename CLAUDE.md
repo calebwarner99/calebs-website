@@ -9,7 +9,7 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 ## Tech stack
 
 - UI: Angular 22 (static SPA), TypeScript 6, RxJS 7, SCSS. npm 12, Node 26.
-- UI look and feel: Bulma. Use it for layout and components; no other CSS framework. Not installed yet.
+- UI look and feel: Bulma. Use it for layout and components; no other CSS framework.
 - Bulma Sass: `@use`/`@forward` only the parts in use (see `README.md`); do not import `bulma.min.css`.
 - Excel export (Finance Review): install `xlsx` only when that is built, from the SheetJS CDN, not the npm registry: `npm i --save https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz` (in `ui/`).
 - Saved data goes in PostgreSQL, not browser `localStorage`.

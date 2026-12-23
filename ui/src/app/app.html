@@ -1,10 +1,39 @@
-<nav>
-  <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Home</a>
-  <a routerLink="/finance" routerLinkActive="active">Finance Review</a>
-  <a routerLink="/vehicle" routerLinkActive="active">Vehicle Report</a>
-  <a routerLink="/punsite" routerLinkActive="active">Punsite</a>
-  <a routerLink="/workout" routerLinkActive="active">Workout Timer</a>
+<nav class="navbar" aria-label="main navigation">
+  <div class="navbar-brand">
+    <a class="navbar-item has-text-weight-bold" routerLink="/" (click)="menuOpen.set(false)">
+      {{ siteName }}
+    </a>
+    <button
+      type="button"
+      class="navbar-burger"
+      aria-label="menu"
+      aria-controls="site-menu"
+      [attr.aria-expanded]="menuOpen()"
+      [class.is-active]="menuOpen()"
+      (click)="menuOpen.set(!menuOpen())"
+    >
+      <span aria-hidden="true"></span>
+      <span aria-hidden="true"></span>
+      <span aria-hidden="true"></span>
+      <span aria-hidden="true"></span>
+    </button>
+  </div>
+  <div id="site-menu" class="navbar-menu" [class.is-active]="menuOpen()">
+    <div class="navbar-start">
+      @for (applet of applets; track applet.path) {
+        <a
+          class="navbar-item"
+          [routerLink]="applet.path"
+          routerLinkActive="is-active"
+          ariaCurrentWhenActive="page"
+          (click)="menuOpen.set(false)"
+        >
+          {{ applet.name }}
+        </a>
+      }
+    </div>
+  </div>
 </nav>
-<main>
+<main class="section">
   <router-outlet />
 </main>

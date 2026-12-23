@@ -13,7 +13,7 @@ Personal site hosting several applets behind one navbar: Finance Review, Vehicle
 | Area | Tech |
 |---|---|
 | UI language | TypeScript 6, RxJS 7 |
-| UI look and feel | Bulma (not installed yet), SCSS |
+| UI look and feel | Bulma, SCSS |
 | UI test and format | Vitest, jsdom, Prettier |
 | UI packages | npm 12, Node 26 |
 | Backend starters | Spring Web MVC, Validation, Actuator |
@@ -25,7 +25,7 @@ Personal site hosting several applets behind one navbar: Finance Review, Vehicle
 
 ### Bulma
 
-Load only the parts in use; do not import `bulma.min.css`. Run `npm install bulma` in `ui/`, then in `ui/src/styles.scss`:
+Load only the parts in use; do not import `bulma.min.css`. Add a line to `ui/src/styles.scss` for each new part:
 
 ```scss
 // set colors and fonts here
