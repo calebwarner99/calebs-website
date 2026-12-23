@@ -2,20 +2,38 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { environment } from '../../environments/environment';
+import { Cue, Tone, Tones } from './tones';
 import { Workout } from './workout';
 
 const LIST_URL = `${environment.apiBaseUrl}/workout/workouts`;
 const ABS = { id: 1, name: 'Abs' };
 const LEGS = { id: 2, name: 'Legs' };
 
+/** Stands in for the sound output, noting what would be heard as the fake clock reaches it. */
+class FakeTones {
+  heard: Tone[] = [];
+  private waiting: ReturnType<typeof setTimeout>[] = [];
+
+  schedule(cues: Cue[]) {
+    this.waiting.forEach(clearTimeout);
+    this.waiting = cues.map(({ tone, inMs }) => setTimeout(() => this.heard.push(tone), inMs));
+  }
+}
+
 describe('Workout Timer', () => {
   let fixture: ComponentFixture<Workout>;
   let page: HTMLElement;
   let backend: HttpTestingController;
+  let tones: FakeTones;
 
   beforeEach(() => {
+    tones = new FakeTones();
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: Tones, useValue: tones },
+      ],
     });
     backend = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(Workout);
@@ -133,12 +151,14 @@ describe('Workout Timer', () => {
   describe('running a Workout', () => {
     afterEach(() => vi.useRealTimers());
 
-    async function openStartScreen() {
-      await respondWithList(ABS);
-      await respondWithWorkout(ABS, [
+    async function openStartScreen(
+      exercises = [
         { name: 'Crunch', durationSeconds: 65 },
         { name: 'Plank', durationSeconds: 30 },
-      ]);
+      ],
+    ) {
+      await respondWithList(ABS);
+      await respondWithWorkout(ABS, exercises);
       // Only now: fetching the Workout needs the real clock.
       vi.useFakeTimers();
     }
@@ -423,6 +443,167 @@ describe('Workout Timer', () => {
       expect(shown()).toEqual(['1:05', 'Crunch', 'Next: Plank']);
       await click('Start Workout');
       expect(text('.time-left')).toBe('1:05');
+    });
+
+    describe('tones', () => {
+      /** The tones sounded over the next stretch of time. */
+      function hear(seconds: number) {
+        tones.heard = [];
+        wait(seconds);
+        return tones.heard;
+      }
+
+      it('counts down 3, 2, 1 and marks the end of an Exercise', async () => {
+        await openStartScreen();
+        await click('Start Workout');
+
+        expect(hear(61)).toEqual([]);
+        expect(hear(1)).toEqual([3]);
+        expect(hear(1)).toEqual([2]);
+        expect(hear(1)).toEqual([1]);
+        expect(hear(1)).toEqual(['exercise-end']);
+      });
+
+      it('ends the Workout with its own melody', async () => {
+        await openStartScreen();
+        await click('Start Workout');
+        wait(90);
+
+        expect(hear(30)).toEqual([3, 2, 1, 'workout-end']);
+      });
+
+      it('is silent before Start', async () => {
+        await openStartScreen();
+
+        expect(hear(100)).toEqual([]);
+      });
+
+      it('hands the tones over ahead of time, so that a held-back tab stays on time', async () => {
+        await openStartScreen();
+        await click('Start Workout');
+        tones.heard = [];
+
+        // The sound output's clock moves on; the page's redraws are not needed.
+        vi.advanceTimersByTime(95_000);
+
+        expect(tones.heard).toEqual([3, 2, 1, 'exercise-end', 3, 2, 1, 'workout-end']);
+      });
+
+      it('is silent while paused, and carries on in time after', async () => {
+        await openStartScreen();
+        await click('Start Workout');
+        wait(62);
+        await clickTimer();
+
+        expect(hear(100)).toEqual([]);
+
+        await clickTimer();
+        // The 3 had sounded before the pause, and the time shown has not changed.
+        expect(hear(0)).toEqual([]);
+        expect(hear(1)).toEqual([2]);
+        expect(hear(2)).toEqual([1, 'exercise-end']);
+      });
+
+      for (const [how, act] of [
+        ['on Reset', () => click('Reset')],
+        ['on leaving', async () => fixture.destroy()],
+      ] as const) {
+        it(`falls silent ${how}`, async () => {
+          await openStartScreen();
+          await click('Start Workout');
+          wait(10);
+
+          await act();
+          tones.heard = [];
+          vi.advanceTimersByTime(100_000);
+
+          expect(tones.heard).toEqual([]);
+        });
+      }
+
+      it('plays the end of an Exercise when a skip ends it', async () => {
+        await openStartScreen();
+        await click('Start Workout');
+        wait(62);
+
+        await click('+5s');
+
+        expect(hear(0)).toEqual(['exercise-end']);
+      });
+
+      it('plays the melody when a skip ends the Workout, and not again on more skips', async () => {
+        await openStartScreen();
+        await click('Start Workout');
+        wait(92);
+
+        await click('+5s');
+        expect(hear(0)).toEqual(['workout-end']);
+        await click('+5s');
+        press('ArrowRight');
+        expect(hear(10)).toEqual([]);
+      });
+
+      it('sounds the countdown when a skip lands on 3, 2 or 1', async () => {
+        await openStartScreen();
+        await click('Start Workout');
+        wait(57);
+
+        await click('+5s');
+
+        expect(hear(0)).toEqual([3]);
+        expect(hear(1)).toEqual([2]);
+      });
+
+      it('sounds the countdown, and no end of Exercise, when a rewind lands on it', async () => {
+        await openStartScreen();
+        await click('Start Workout');
+        wait(67);
+
+        await click('−5s');
+
+        expect(hear(0)).toEqual([3]);
+        expect(hear(3)).toEqual([2, 1, 'exercise-end']);
+      });
+
+      it('stays silent when seeking while paused', async () => {
+        await openStartScreen();
+        await click('Start Workout');
+        wait(57);
+        await clickTimer();
+
+        await click('+5s');
+        await click('+5s');
+        await click('−5s');
+        expect(hear(100)).toEqual([]);
+
+        await click('+5s');
+        await click('+5s');
+        await click('+5s');
+        await click('+5s');
+        await click('+5s');
+        await click('+5s');
+        await click('+5s');
+        expect(page.textContent).toContain('Workout Complete');
+        expect(hear(10)).toEqual([]);
+      });
+
+      it('counts down again after a rewind from the completion overlay', async () => {
+        await openStartScreen();
+        await click('Start Workout');
+        wait(95);
+
+        await click('−5s');
+
+        expect(hear(5)).toEqual([3, 2, 1, 'workout-end']);
+      });
+
+      it('sounds the countdown of an Exercise too short for all of it', async () => {
+        await openStartScreen([{ name: 'Hold', durationSeconds: 2 }]);
+        await click('Start Workout');
+
+        expect(hear(0)).toEqual([2]);
+        expect(hear(2)).toEqual([1, 'workout-end']);
+      });
     });
 
     describe('keeping the screen awake', () => {
