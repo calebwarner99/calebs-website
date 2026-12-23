@@ -1,10 +1,11 @@
 import { Routes } from '@angular/router';
+import { SITE_NAME } from './site-name';
 
 export const routes: Routes = [
   {
     path: '',
     pathMatch: 'full',
-    title: 'Home',
+    title: SITE_NAME,
     loadComponent: () => import('./home/home').then((m) => m.Home),
   },
   {
