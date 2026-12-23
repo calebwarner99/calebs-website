@@ -46,3 +46,28 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 ## Git
 
 Never commit to main, committing to a feature branch is okay
+
+## Public content
+
+This repo is public. ALWAYS keep anything remotely sensitive out of anything that goes public: GitHub issues, comments, PRs, commit messages and committed files. This includes:
+
+- Absolute machine paths and local usernames.
+- The owner's name (the domain and package names already contain it; don't add it anywhere else).
+- Env var values, credentials, tokens, connection strings and private hosts.
+- Email addresses and other personal details.
+
+If unsure, leave it out or ask first.
+
+## Agent skills
+
+### Issue tracker
+
+Specs and issues are GitHub Issues, managed with `gh`. External PRs are not a request surface. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
