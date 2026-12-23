@@ -2,7 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { httpResource } from '@angular/common/http';
 import { Component, computed, linkedSignal, viewChild } from '@angular/core';
 import { environment } from '../../environments/environment';
-import { Exercise, WorkoutRun } from './workout-run';
+import { Exercise, WorkoutRun } from './workout-run/workout-run';
 
 interface WorkoutSummary {
   id: number;

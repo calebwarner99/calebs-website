@@ -38,6 +38,10 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 - No `/api` prefix or context path: `GET /punsite/puns/{id}`.
 - Maven lives only under `backend/`. Versions are managed in `backend/pom.xml`.
 
+## Coding standards
+
+- UI: each component has its own directory, named after it, holding its `.ts`, `.html`, `.scss` and specs. A child component nests inside its parent's directory (`workout/workout-run/`). Standalone helper `.ts` files may sit beside the component that uses them (`workout/tones.ts`).
+
 ## Env vars
 
 - `PORT`: backend listen port

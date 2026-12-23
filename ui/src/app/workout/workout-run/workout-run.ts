@@ -1,5 +1,5 @@
 import { Component, computed, DestroyRef, effect, inject, input, signal } from '@angular/core';
-import { COUNTDOWN, Cue, Tone, Tones } from './tones';
+import { COUNTDOWN, Cue, Tone, Tones } from '../tones';
 
 export interface Exercise {
   name: string;
