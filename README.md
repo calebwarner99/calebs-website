@@ -65,8 +65,7 @@ cp .env.example .env   # repo root; fill in values
 ## Run
 
 ```sh
-docker compose up -d                  # local Postgres
-set -a; . ./.env; set +a              # the backend reads these; Spring does not load .env itself
+docker compose up -d                  # local Postgres; the backend reads .env itself
 
 cd backend
 mvn -B install -DskipTests            # needed so app can resolve sibling modules
