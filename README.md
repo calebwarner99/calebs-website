@@ -73,6 +73,12 @@ cp .env.example .env   # repo root; fill in values
 
 ## Run
 
+On Windows, `.\dev.cmd` from the repo root starts everything below and opens the UI. It needs Docker running.
+The backend opens in its own window; press Ctrl+C in each window to stop,
+then `docker compose stop` for the database.
+
+To start the parts by hand:
+
 ```sh
 docker compose up -d                  # local Postgres; the backend reads .env itself
 

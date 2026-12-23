@@ -1,0 +1,21 @@
+@echo off
+rem Starts the local database, backend and UI. Needs Docker running.
+setlocal
+cd /d "%~dp0"
+
+if not exist .env (
+  echo Missing .env. Copy .env.example to .env and fill it in.
+  exit /b 1
+)
+
+docker compose up -d --wait || exit /b 1
+
+cd backend
+call mvn -B -q install -DskipTests || exit /b 1
+start "backend" cmd /k mvn -pl app spring-boot:run
+
+cd ..\ui
+if not exist node_modules (
+  call npm ci || exit /b 1
+)
+call npm start -- --open
