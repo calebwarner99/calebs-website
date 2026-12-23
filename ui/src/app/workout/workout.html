@@ -31,9 +31,7 @@
         <button type="button" class="button" (click)="workout.reload()">Retry</button>
       </div>
     } @else if (workout.hasValue()) {
-      <h1 class="title">{{ workout.value().name }}</h1>
-      <button type="button" class="button is-primary is-large block">Start Workout</button>
-      <p>Click the timer or press Space or Enter to pause and resume.</p>
+      <app-workout-run [name]="workout.value().name" [exercises]="workout.value().exercises" />
     }
   }
 }

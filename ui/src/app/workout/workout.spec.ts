@@ -34,11 +34,10 @@ describe('Workout Timer', () => {
 
   const respondWithList = (...workouts: object[]) => respond(LIST_URL, workouts);
 
-  const respondWithWorkout = (workout: { id: number; name: string }) =>
-    respond(`${LIST_URL}/${workout.id}`, {
-      ...workout,
-      exercises: [{ name: 'Plank', durationSeconds: 30 }],
-    });
+  const respondWithWorkout = (
+    workout: { id: number; name: string },
+    exercises = [{ name: 'Plank', durationSeconds: 30 }],
+  ) => respond(`${LIST_URL}/${workout.id}`, { ...workout, exercises });
 
   const button = (label: string) =>
     [...page.querySelectorAll('button')].find((b) => b.textContent!.trim() === label);
@@ -129,5 +128,230 @@ describe('Workout Timer', () => {
 
     expect(button('Abs')).toBeDefined();
     expect(page.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  describe('running a Workout', () => {
+    afterEach(() => vi.useRealTimers());
+
+    async function openStartScreen() {
+      await respondWithList(ABS);
+      await respondWithWorkout(ABS, [
+        { name: 'Crunch', durationSeconds: 65 },
+        { name: 'Plank', durationSeconds: 30 },
+      ]);
+      // Only now: fetching the Workout needs the real clock.
+      vi.useFakeTimers();
+    }
+
+    function wait(seconds: number) {
+      vi.advanceTimersByTime(seconds * 1000);
+      TestBed.tick();
+    }
+
+    const text = (selector: string) => page.querySelector(selector)?.textContent!.trim();
+    const shown = () => [text('.time-left'), text('.current'), text('.next')];
+
+    it('shows the first Exercise on the Start screen and waits for Start', async () => {
+      await openStartScreen();
+      wait(10);
+
+      expect(shown()).toEqual(['1:05', 'Crunch', 'Next: Plank']);
+    });
+
+    it('advances from one Exercise to the next by itself', async () => {
+      await openStartScreen();
+      await click('Start Workout');
+      expect(button('Start Workout')).toBeUndefined();
+
+      wait(5);
+      expect(shown()).toEqual(['1:00', 'Crunch', 'Next: Plank']);
+      wait(1);
+      expect(shown()).toEqual(['59s', 'Crunch', 'Next: Plank']);
+      wait(59);
+      expect(shown()).toEqual(['30s', 'Plank', 'Next: —']);
+    });
+
+    it('stays correct when the tab was held back and ticks were missed', async () => {
+      await openStartScreen();
+      await click('Start Workout');
+
+      vi.setSystemTime(Date.now() + 70_000);
+      wait(1);
+
+      expect(shown()).toEqual(['24s', 'Plank', 'Next: —']);
+    });
+
+    async function clickTimer() {
+      page.querySelector<HTMLElement>('.current')!.click();
+      TestBed.tick();
+    }
+
+    function press(key: string, target: Element = document.body) {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      TestBed.tick();
+      return event;
+    }
+
+    const paused = () => page.querySelector('.overlay')?.textContent!.includes('Paused') ?? false;
+
+    for (const [how, act] of [
+      ['clicking the timer', clickTimer],
+      ['pressing Space', async () => void press(' ')],
+      ['pressing Enter', async () => void press('Enter')],
+    ] as const) {
+      it(`starts, pauses and resumes by ${how}`, async () => {
+        await openStartScreen();
+
+        await act();
+        expect(button('Start Workout')).toBeUndefined();
+        wait(10);
+
+        await act();
+        expect(paused()).toBe(true);
+        wait(20);
+        expect(text('.time-left')).toBe('55s');
+
+        await act();
+        expect(paused()).toBe(false);
+        wait(5);
+        expect(text('.time-left')).toBe('50s');
+      });
+    }
+
+    it('keeps the page from scrolling when Space is used', async () => {
+      await openStartScreen();
+
+      expect(press(' ').defaultPrevented).toBe(true);
+    });
+
+    it('leaves Space and Enter on a focused button to that button', async () => {
+      await openStartScreen();
+
+      for (const key of [' ', 'Enter']) {
+        const event = press(key, button('Start Workout')!);
+        expect(event.defaultPrevented).toBe(false);
+      }
+
+      expect(button('Start Workout')).toBeDefined();
+    });
+
+    it('says the Workout is complete at the end, and stays there', async () => {
+      await openStartScreen();
+      await click('Start Workout');
+
+      wait(94);
+      expect(page.textContent).not.toContain('Workout Complete');
+      wait(1);
+      expect(page.textContent).toContain('Workout Complete');
+
+      await clickTimer();
+      press(' ');
+      wait(5);
+      expect(page.textContent).toContain('Workout Complete');
+      expect(shown()).toEqual(['0s', 'Plank', 'Next: —']);
+    });
+
+    for (const [how, reset] of [
+      ['the Reset button', () => click('Reset')],
+      ['Escape', async () => void press('Escape')],
+    ] as const) {
+      for (const [when, seconds] of [
+        ['running', 70],
+        ['paused', 70],
+        ['complete', 95],
+      ] as const) {
+        it(`returns to the Start screen by ${how} when ${when}`, async () => {
+          await openStartScreen();
+          await click('Start Workout');
+          wait(seconds);
+          if (when === 'paused') await clickTimer();
+
+          await reset();
+          wait(10);
+          expect(button('Start Workout')).toBeDefined();
+          expect(shown()).toEqual(['1:05', 'Crunch', 'Next: Plank']);
+
+          await click('Start Workout');
+          wait(6);
+          expect(text('.time-left')).toBe('59s');
+        });
+      }
+    }
+
+    describe('keeping the screen awake', () => {
+      /** How many wake locks the browser is holding for the page. */
+      let held: number;
+
+      beforeEach(() => {
+        held = 0;
+        const request = async () => {
+          held++;
+          return { release: async () => void held-- };
+        };
+        Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } });
+      });
+
+      afterEach(() => {
+        Reflect.deleteProperty(navigator, 'wakeLock');
+        vi.restoreAllMocks();
+      });
+
+      async function settle() {
+        await vi.advanceTimersByTimeAsync(0);
+        TestBed.tick();
+      }
+
+      it('holds it only while the Workout is running', async () => {
+        await openStartScreen();
+        await settle();
+        expect(held).toBe(0);
+
+        await click('Start Workout');
+        await settle();
+        expect(held).toBe(1);
+
+        await clickTimer();
+        await settle();
+        expect(held).toBe(0);
+
+        await clickTimer();
+        await settle();
+        expect(held).toBe(1);
+
+        wait(95);
+        await settle();
+        expect(held).toBe(0);
+      });
+
+      it('asks again when the visitor comes back to the tab', async () => {
+        await openStartScreen();
+        await click('Start Workout');
+        await settle();
+        const visibility = vi.spyOn(document, 'visibilityState', 'get');
+
+        // The browser drops the lock of its own accord when the tab is hidden.
+        visibility.mockReturnValue('hidden');
+        held = 0;
+        document.dispatchEvent(new Event('visibilitychange'));
+        visibility.mockReturnValue('visible');
+        document.dispatchEvent(new Event('visibilitychange'));
+        await settle();
+
+        expect(held).toBe(1);
+      });
+
+      it('lets go, and stops the Workout, when the visitor leaves', async () => {
+        await openStartScreen();
+        await click('Start Workout');
+        await settle();
+
+        fixture.destroy();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(held).toBe(0);
+        expect(vi.getTimerCount()).toBe(0);
+      });
+    });
   });
 });

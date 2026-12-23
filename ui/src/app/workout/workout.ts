@@ -2,6 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { httpResource } from '@angular/common/http';
 import { Component, computed, linkedSignal } from '@angular/core';
 import { environment } from '../../environments/environment';
+import { Exercise, WorkoutRun } from './workout-run';
 
 interface WorkoutSummary {
   id: number;
@@ -9,13 +10,13 @@ interface WorkoutSummary {
 }
 
 interface WorkoutDetail extends WorkoutSummary {
-  exercises: { name: string; durationSeconds: number }[];
+  exercises: Exercise[];
 }
 
 const WORKOUTS_URL = `${environment.apiBaseUrl}/workout/workouts`;
 
 @Component({
-  imports: [NgTemplateOutlet],
+  imports: [NgTemplateOutlet, WorkoutRun],
   selector: 'app-workout',
   styleUrl: './workout.scss',
   templateUrl: './workout.html',
