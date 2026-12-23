@@ -127,6 +127,16 @@ Backend tests need Docker: they run against a temporary PostgreSQL container.
 (cd ui && npx ng build && npx ng test --watch=false)
 ```
 
+End-to-end tests run in Chromium against the database, backend and UI dev server, starting whichever is not already running. They need the root `.env` and Docker. In `e2e/`:
+
+```sh
+npm ci
+npx playwright install chromium   # first time, and after updating Playwright
+npx playwright test
+```
+
+A failed run keeps a report: `npx playwright show-report`.
+
 ## Deploy
 
 Merging to `main` deploys both the backend and the UI.

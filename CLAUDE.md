@@ -24,6 +24,7 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 - Backend test/build: `mvn -B verify` (in `backend/`)
 - Backend run: `mvn -B install -DskipTests` then `mvn -pl app spring-boot:run` (in `backend/`)
 - UI: `npm start`, `npx ng build`, `npx ng test --watch=false` (in `ui/`)
+- E2E: `npx playwright test` (in `e2e/`)
 - Image: `docker build -f backend/app/Dockerfile backend/`
 - Local DB: `docker compose up -d`
 
