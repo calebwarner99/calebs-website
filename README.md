@@ -13,7 +13,7 @@ Personal site hosting several applets behind one navbar: Finance Review, Vehicle
 | Area | Tech |
 |---|---|
 | UI language | TypeScript 6, RxJS 7 |
-| UI look and feel | Bulma (not installed yet), SCSS |
+| UI look and feel | Bulma, SCSS |
 | UI test and format | Vitest, jsdom, Prettier |
 | UI packages | npm 12, Node 26 |
 | Backend starters | Spring Web MVC, Validation, Actuator |
@@ -25,7 +25,7 @@ Personal site hosting several applets behind one navbar: Finance Review, Vehicle
 
 ### Bulma
 
-Load only the parts in use; do not import `bulma.min.css`. Run `npm install bulma` in `ui/`, then in `ui/src/styles.scss`:
+Load only the parts in use; do not import `bulma.min.css`. Add a line to `ui/src/styles.scss` for each new part:
 
 ```scss
 // set colors and fonts here
@@ -65,7 +65,7 @@ cp .env.example .env   # repo root; fill in values
 ## Run
 
 ```sh
-docker compose up -d                  # local Postgres (app does not use it yet)
+docker compose up -d                  # local Postgres; the backend reads .env itself
 
 cd backend
 mvn -B install -DskipTests            # needed so app can resolve sibling modules
@@ -78,7 +78,34 @@ npm start                             # http://localhost:4200
 
 Rerun `mvn -B install -DskipTests` after changing `api`, `core` or `infra`.
 
+The backend needs PostgreSQL to start. Flyway creates and seeds the tables on startup.
+
+| Env var | Meaning |
+|---|---|
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Database name and login (required) |
+| `POSTGRES_HOST`, `POSTGRES_PORT` | Default `localhost` and `5432` |
+| `SPRING_DATASOURCE_URL`, `_USERNAME`, `_PASSWORD` | Override the above, e.g. for a hosted database that needs URL options |
+
+## Add a Workout
+
+There is no create screen yet. Run SQL like this, for example in `docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`. Positions set the order of the Exercises, and durations are in seconds. A Workout needs at least one Exercise, so add both in one statement:
+
+```sql
+WITH new_workout AS (
+    INSERT INTO workout (name) VALUES ('Legs') RETURNING id
+)
+INSERT INTO exercise (workout_id, position, name, duration_seconds)
+SELECT new_workout.id, e.position, e.name, e.duration_seconds
+FROM new_workout, (VALUES
+    (0, 'Squat', 30),
+    (1, 'Rest', 10),
+    (2, 'Lunge', 45)
+) AS e (position, name, duration_seconds);
+```
+
 ## Build and test
+
+Backend tests need Docker: they run against a temporary PostgreSQL container.
 
 ```sh
 (cd backend && mvn -B verify)
@@ -93,6 +120,8 @@ Rerun `mvn -B install -DskipTests` after changing `api`, `core` or `infra`.
 docker build --platform linux/amd64 -f backend/app/Dockerfile -t <registry>/<image>:<tag> backend/
 docker push <registry>/<image>:<tag>
 ```
+
+**Do not deploy the backend until a hosted database is connected:** it fails to start without one.
 
 The app listens on `PORT` (default 8080). Health check path: `/actuator/health`.
 

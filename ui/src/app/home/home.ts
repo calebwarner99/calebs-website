@@ -1,4 +1,5 @@
 import { Component } from '@angular/core';
+import { SITE_NAME } from '../site-name';
 
 @Component({
   imports: [],
@@ -6,4 +7,6 @@ import { Component } from '@angular/core';
   styleUrl: './home.scss',
   templateUrl: './home.html',
 })
-export class Home {}
+export class Home {
+  protected readonly siteName = SITE_NAME;
+}

@@ -9,14 +9,14 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 ## Tech stack
 
 - UI: Angular 22 (static SPA), TypeScript 6, RxJS 7, SCSS. npm 12, Node 26.
-- UI look and feel: Bulma. Use it for layout and components; no other CSS framework. Not installed yet.
+- UI look and feel: Bulma. Use it for layout and components; no other CSS framework.
 - Bulma Sass: `@use`/`@forward` only the parts in use (see `README.md`); do not import `bulma.min.css`.
 - Excel export (Finance Review): install `xlsx` only when that is built, from the SheetJS CDN, not the npm registry: `npm i --save https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz` (in `ui/`).
 - Saved data goes in PostgreSQL, not browser `localStorage`.
 - Login: Spring Security. Not added yet.
 - UI test and format: Vitest, jsdom, Prettier.
 - Backend: Java 25, Spring Boot 4.2 (Web MVC, Validation, Actuator), Maven 3.10 multi-module. Tests: Spring Boot test starters.
-- Database: PostgreSQL. Neon (prod), Docker `postgres:18` (local). Not wired to the app yet.
+- Database: PostgreSQL. Neon (prod), Docker `postgres:18` (local). Flyway owns the schema; Spring Data JDBC reads it (`docs/adr/0001-spring-data-jdbc.md`).
 - Hosting: Cloudflare Pages (UI), Render with Docker (backend, Eclipse Temurin 25), Cloudflare DNS.
 
 ## Commands
@@ -38,10 +38,16 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 - No `/api` prefix or context path: `GET /punsite/puns/{id}`.
 - Maven lives only under `backend/`. Versions are managed in `backend/pom.xml`.
 
+## Coding standards
+
+- UI: each component has its own directory, named after it, holding its `.ts`, `.html`, `.scss` and specs. A child component nests inside its parent's directory (`workout/workout-run/`). Standalone helper `.ts` files may sit beside the component that uses them (`workout/tones.ts`).
+
 ## Env vars
 
 - `PORT`: backend listen port
-- `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`: local compose, from `.env`
+- `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`: database name and login. Local compose and the backend both read them from `.env`
+- `POSTGRES_HOST`, `POSTGRES_PORT`: database address, default `localhost` and `5432`
+- `SPRING_DATASOURCE_URL`, `_USERNAME`, `_PASSWORD`: override the above for a hosted database
 
 ## Git
 

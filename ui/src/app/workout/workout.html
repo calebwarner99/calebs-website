@@ -1,1 +1,51 @@
-<p>workout works!</p>
+@if (list.isLoading()) {
+  <ng-container [ngTemplateOutlet]="loading" />
+} @else if (list.error()) {
+  <ng-container
+    [ngTemplateOutlet]="failed"
+    [ngTemplateOutletContext]="{ message: 'Could not load the Workouts.', resource: list }"
+  />
+} @else if (list.hasValue()) {
+  @if (list.value().length === 0) {
+    <p>There are no Workouts yet.</p>
+  } @else if (selectedId() === undefined) {
+    <h1 class="title">Workouts</h1>
+    <div class="buttons">
+      @for (summary of list.value(); track summary.id) {
+        <button type="button" class="button" (click)="selectedId.set(summary.id)">
+          {{ summary.name }}
+        </button>
+      }
+    </div>
+  } @else {
+    @if (several() && onStartScreen()) {
+      <button type="button" class="button block" (click)="selectedId.set(undefined)">
+        All Workouts
+      </button>
+    }
+    @if (workout.isLoading()) {
+      <ng-container [ngTemplateOutlet]="loading" />
+    } @else if (workout.error()) {
+      <ng-container
+        [ngTemplateOutlet]="failed"
+        [ngTemplateOutletContext]="{ message: 'Could not load the Workout.', resource: workout }"
+      />
+    } @else if (workout.hasValue()) {
+      <app-workout-run [name]="workout.value().name" [exercises]="workout.value().exercises" />
+    }
+  }
+}
+
+<ng-template #failed let-message="message" let-resource="resource">
+  <div class="notification is-danger" role="alert">
+    <p class="block">{{ message }}</p>
+    <button type="button" class="button" (click)="resource.reload()">Retry</button>
+  </div>
+</ng-template>
+
+<ng-template #loading>
+  <div role="status">
+    <span class="loader" aria-hidden="true"></span>
+    Loading…
+  </div>
+</ng-template>
