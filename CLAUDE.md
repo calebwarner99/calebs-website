@@ -16,7 +16,7 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 - Login: Spring Security. Not added yet.
 - UI test and format: Vitest, jsdom, Prettier.
 - Backend: Java 25, Spring Boot 4.2 (Web MVC, Validation, Actuator), Maven 3.10 multi-module. Tests: Spring Boot test starters.
-- Database: PostgreSQL. Neon (prod), Docker `postgres:18` (local). Not wired to the app yet.
+- Database: PostgreSQL. Neon (prod), Docker `postgres:18` (local). Flyway owns the schema; Spring Data JDBC reads it (`docs/adr/0001-spring-data-jdbc.md`).
 - Hosting: Cloudflare Pages (UI), Render with Docker (backend, Eclipse Temurin 25), Cloudflare DNS.
 
 ## Commands
@@ -41,7 +41,9 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 ## Env vars
 
 - `PORT`: backend listen port
-- `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`: local compose, from `.env`
+- `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`: database name and login. Local compose and the backend both read them from `.env`
+- `POSTGRES_HOST`, `POSTGRES_PORT`: database address, default `localhost` and `5432`
+- `SPRING_DATASOURCE_URL`, `_USERNAME`, `_PASSWORD`: override the above for a hosted database
 
 ## Git
 
