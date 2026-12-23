@@ -127,20 +127,29 @@ Backend tests need Docker: they run against a temporary PostgreSQL container.
 (cd ui && npx ng build && npx ng test --watch=false)
 ```
 
-## Deploy outline
+## Deploy
 
-**Backend (Render).** Build from the repo root, push to a registry, deploy that image on Render.
+Merging to `main` deploys both the backend and the UI.
 
-```sh
-docker build --platform linux/amd64 -f backend/app/Dockerfile -t <registry>/<image>:<tag> backend/
-docker push <registry>/<image>:<tag>
-```
+**Backend (Render).** A Web Service that builds the Docker image from this repo.
 
-**Do not deploy the backend until a hosted database is connected:** it fails to start without one.
+| Setting | Value |
+|---|---|
+| Root Directory | empty |
+| Dockerfile Path | `backend/app/Dockerfile` |
+| Docker Build Context Directory | `backend` |
+| Health Check Path | `/actuator/health` |
 
-The app listens on `PORT` (default 8080). Health check path: `/actuator/health`.
+Set these environment variables from the Neon connection details (use the direct, unpooled host):
 
-**UI (Cloudflare Workers).** Root directory `ui`, build command `npx ng build`, deploy command `npx wrangler deploy`.
+- `SPRING_DATASOURCE_URL`: `jdbc:postgresql://<host>/<database>?sslmode=require`
+- `SPRING_DATASOURCE_USERNAME`
+- `SPRING_DATASOURCE_PASSWORD`
+
+The app listens on `PORT` (default 8080) and fails to start without a database.
+A free instance sleeps after 15 minutes without traffic, so the next request is slow.
+
+**UI (Cloudflare Workers).** Root directory `ui`, build command `npx ng build`, deploy command `npx wrangler deploy`, preview builds off.
 `ui/wrangler.jsonc` sets the output directory and handles deep links.
 
-**DNS (Cloudflare).** `calebwarner.xyz` as the Worker's custom domain, `api.calebwarner.xyz` to Render.
+**DNS (Cloudflare).** `calebwarner.xyz` is the Worker's custom domain. `api.calebwarner.xyz` is a DNS-only `CNAME` to the Render service, also added as a custom domain in Render.
