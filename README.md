@@ -152,6 +152,14 @@ npx playwright test
 
 A failed run keeps a report: `npx playwright show-report`.
 
+The `browser-reviewer` agent (`.claude/agents/`) tries a change in a headless browser through Playwright MCP and reports console errors, network errors and broken behavior without editing. With the app running, ask Claude Code to use it, or from the repo root:
+
+```sh
+claude --agent browser-reviewer -p "Review the current change" --allowedTools "mcp__playwright__*" "Bash(git *)" "Bash(curl *)"
+```
+
+Install its browser first, and again after updating the version in the agent file: `npx @playwright/mcp@0.0.88 install-browser chrome-for-testing`.
+
 ## Deploy
 
 Merging to `main` deploys both the backend and the UI.

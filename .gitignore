@@ -45,3 +45,6 @@ build/
 ### Local plans ###
 plans/
 .neon
+
+### Browser review output ###
+.playwright-mcp/
