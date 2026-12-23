@@ -6,7 +6,7 @@ Personal site hosting several applets behind one navbar: Finance Review, Vehicle
 
 | Part | Tech | Hosting |
 |---|---|---|
-| `ui/` | Angular 22, static SPA | Cloudflare Pages |
+| `ui/` | Angular 22, static SPA | Cloudflare Workers (static assets) |
 | `backend/` | Java 25, Spring Boot 4.2, Maven multi-module | Render (Docker) |
 | Database | PostgreSQL | Neon (prod), Docker (local) |
 
@@ -32,6 +32,10 @@ Load only the parts in use; do not import `bulma.min.css`. Add a line to `ui/src
 @use "bulma/sass/utilities" with (
   $primary: #00695c // example color
 );
+@use "bulma/sass/utilities/css-variables" as cv;
+@use "bulma/sass/themes/light";
+@use "bulma/sass/themes/dark";
+@use "bulma/sass/themes/setup";
 
 // one line per part in use
 @forward "bulma/sass/base";
@@ -41,8 +45,13 @@ Load only the parts in use; do not import `bulma.min.css`. Add a line to `ui/src
 @forward "bulma/sass/grid/columns";
 @forward "bulma/sass/form";
 
-// required: gives CSS variables their values
-@forward "bulma/sass/themes";
+// required: gives CSS variables their values. Light holds the base values, dark overrides the colors.
+// Importing all themes instead triples the CSS.
+:root {
+  @include light.light-theme;
+  @include dark.dark-theme;
+  @include setup.setup-theme;
+}
 ```
 
 ### Excel export (Finance Review)
@@ -63,6 +72,12 @@ cp .env.example .env   # repo root; fill in values
 ```
 
 ## Run
+
+On Windows, `.\dev.cmd` from the repo root starts everything below and opens the UI. It starts Docker Desktop if needed.
+The backend opens in its own window; press Ctrl+C in each window to stop,
+then `docker compose stop` for the database.
+
+To start the parts by hand:
 
 ```sh
 docker compose up -d                  # local Postgres; the backend reads .env itself
@@ -125,7 +140,7 @@ docker push <registry>/<image>:<tag>
 
 The app listens on `PORT` (default 8080). Health check path: `/actuator/health`.
 
-**UI (Cloudflare Pages).** Root directory `ui`, build command `npx ng build`, output directory `dist/ui/browser`.
-`ui/public/_redirects` handles deep links.
+**UI (Cloudflare Workers).** Root directory `ui`, build command `npx ng build`, deploy command `npx wrangler deploy`.
+`ui/wrangler.jsonc` sets the output directory and handles deep links.
 
-**DNS (Cloudflare).** `calebwarner.xyz` to Pages, `api.calebwarner.xyz` to Render.
+**DNS (Cloudflare).** `calebwarner.xyz` as the Worker's custom domain, `api.calebwarner.xyz` to Render.
