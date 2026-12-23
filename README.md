@@ -127,6 +127,15 @@ Backend tests need Docker: they run against a temporary PostgreSQL container.
 (cd ui && npx ng build && npx ng test --watch=false)
 ```
 
+Coverage is reported, with no minimum:
+
+```sh
+(cd backend && mvn -B verify)                        # backend/app/target/site/jacoco-aggregate/index.html
+(cd ui && npx ng test --watch=false --coverage)      # ui/coverage/ui/index.html
+```
+
+The backend report covers all modules together, so the tests in `app` count toward `core` and `infra`.
+
 End-to-end tests run in Chromium against the database, backend and UI dev server, starting whichever is not already running. They need the root `.env` and Docker. In `e2e/`:
 
 ```sh
