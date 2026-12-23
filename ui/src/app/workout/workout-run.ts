@@ -1,5 +1,5 @@
 import { Component, computed, DestroyRef, effect, inject, input, signal } from '@angular/core';
-import { Cue, Tone, Tones } from './tones';
+import { COUNTDOWN, Cue, Tone, Tones } from './tones';
 
 export interface Exercise {
   name: string;
@@ -29,7 +29,10 @@ function keepScreenAwake(): () => void {
 /** A Workout from its Start screen to "Workout Complete". */
 @Component({
   selector: 'app-workout-run',
-  host: { '(document:keydown)': 'onKeydown($event)' },
+  host: {
+    '(document:keydown)': 'onKeydown($event)',
+    '(document:visibilitychange)': 'onVisibilityChange()',
+  },
   styleUrl: './workout-run.scss',
   templateUrl: './workout-run.html',
 })
@@ -45,10 +48,16 @@ export class WorkoutRun {
   private readonly runningSince = signal<number | undefined>(undefined);
   private readonly now = signal(0);
   private readonly started = signal(false);
+  /** Whether the Start screen is showing. */
+  readonly onStartScreen = computed(() => !this.started());
 
-  private readonly totalMs = computed(
-    () => this.exercises().reduce((sum, e) => sum + e.durationSeconds, 0) * 1000,
-  );
+  /** When each Exercise ends, as time into the whole Workout. */
+  private readonly endsAtMs = computed(() => {
+    let endsAtMs = 0;
+    return this.exercises().map(({ durationSeconds }) => (endsAtMs += durationSeconds * 1000));
+  });
+
+  private readonly totalMs = computed(() => this.endsAtMs().at(-1)!);
 
   /** Time into the whole Workout: everything on screen follows from this. */
   private readonly elapsedMs = computed(() => {
@@ -63,24 +72,22 @@ export class WorkoutRun {
     return this.runningSince() === undefined ? 'paused' : 'running';
   });
 
-  private readonly position = computed(() => {
-    const exercises = this.exercises();
-    let endsAtMs = 0;
-    let index = -1;
-    do {
-      endsAtMs += exercises[++index].durationSeconds * 1000;
-    } while (index < exercises.length - 1 && this.elapsedMs() >= endsAtMs);
-    return { index, leftMs: endsAtMs - this.elapsedMs() };
+  private readonly currentExercise = computed(() => {
+    const endsAtMs = this.endsAtMs();
+    const unfinished = endsAtMs.findIndex((endMs) => this.elapsedMs() < endMs);
+    // Once the Workout is complete, its last Exercise stays.
+    const index = unfinished === -1 ? endsAtMs.length - 1 : unfinished;
+    return { index, leftMs: endsAtMs[index] - this.elapsedMs() };
   });
 
-  protected readonly current = computed(() => this.exercises()[this.position().index].name);
+  protected readonly current = computed(() => this.exercises()[this.currentExercise().index].name);
 
   protected readonly next = computed(
-    () => this.exercises()[this.position().index + 1]?.name ?? '—',
+    () => this.exercises()[this.currentExercise().index + 1]?.name ?? '—',
   );
 
   protected readonly timeLeft = computed(() => {
-    const seconds = Math.ceil(this.position().leftMs / 1000);
+    const seconds = Math.ceil(this.currentExercise().leftMs / 1000);
     if (seconds < 60) return `${seconds}s`;
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   });
@@ -88,7 +95,11 @@ export class WorkoutRun {
   private readonly running = computed(() => this.status() === 'running');
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.silence());
+    const stopListening = this.tones.onResume(() => this.catchUpTones());
+    inject(DestroyRef).onDestroy(() => {
+      stopListening();
+      this.silence();
+    });
 
     effect((onCleanup) => {
       if (!this.running()) return;
@@ -129,7 +140,7 @@ export class WorkoutRun {
     const status = this.status();
     // Nothing is left to skip, and the closing melody is not to be cut short or repeated.
     if (status === 'ready' || (status === 'done' && seconds > 0)) return;
-    const { index } = this.position();
+    const { index } = this.currentExercise();
     const soughtMs = this.elapsedMs() + seconds * 1000;
     this.bankedMs.set(Math.max(0, Math.min(this.totalMs(), soughtMs)));
     // Rewinding from "Workout Complete" resumes, however the end was reached.
@@ -138,7 +149,7 @@ export class WorkoutRun {
     this.runningSince.set(this.now());
 
     if (this.status() === 'done') return this.scheduleTones('workout-end');
-    const skippedAnEnd = seconds > 0 && this.position().index > index;
+    const skippedAnEnd = seconds > 0 && this.currentExercise().index > index;
     this.scheduleTones(
       ...(skippedAnEnd ? ['exercise-end' as const] : []),
       ...this.countdownShown(),
@@ -147,8 +158,8 @@ export class WorkoutRun {
 
   /** The tone for the time now shown, for when it has just become 3, 2 or 1 by Start or a seek. */
   private countdownShown(): Tone[] {
-    const seconds = Math.ceil(this.position().leftMs / 1000);
-    return seconds === 3 || seconds === 2 || seconds === 1 ? [seconds] : [];
+    const seconds = Math.ceil(this.currentExercise().leftMs / 1000);
+    return COUNTDOWN.filter((tone) => tone === seconds);
   }
 
   private silence() {
@@ -162,18 +173,32 @@ export class WorkoutRun {
   private scheduleTones(...atOnce: Tone[]) {
     const elapsedMs = this.elapsedMs();
     const cues: Cue[] = atOnce.map((tone) => ({ tone, inMs: 0 }));
-    let endsAtMs = 0;
-    this.exercises().forEach(({ durationSeconds }, index, exercises) => {
-      endsAtMs += durationSeconds * 1000;
-      const leftMs = endsAtMs - elapsedMs;
-      for (const tone of [3, 2, 1] as const) {
+    this.endsAtMs().forEach((endMs, index, endsAtMs) => {
+      const leftMs = endMs - elapsedMs;
+      const { durationSeconds } = this.exercises()[index];
+      for (const tone of COUNTDOWN) {
         const inMs = leftMs - tone * 1000;
         if (tone <= durationSeconds && inMs > 0) cues.push({ tone, inMs });
       }
-      const tone = index === exercises.length - 1 ? 'workout-end' : 'exercise-end';
+      const tone = index === endsAtMs.length - 1 ? 'workout-end' : 'exercise-end';
       if (leftMs > 0) cues.push({ tone, inMs: leftMs });
     });
     this.tones.schedule(cues);
+  }
+
+  protected onVisibilityChange() {
+    if (document.visibilityState === 'visible') this.catchUpTones();
+  }
+
+  /**
+   * Hands the tones over afresh, timed from now, for when the sound output's clock may have fallen
+   * behind. Only tones still to come are handed over, so none is heard twice.
+   */
+  private catchUpTones() {
+    this.now.set(Date.now());
+    if (this.status() === 'running') this.scheduleTones();
+    // Any still waiting are too late to sound.
+    else if (this.status() === 'done') this.silence();
   }
 
   protected reset() {
@@ -192,8 +217,9 @@ export class WorkoutRun {
       return this.seek(event.key === 'ArrowLeft' ? -5 : 5);
     }
     if (event.key !== ' ' && event.key !== 'Enter') return;
-    // A focused button or link acts on the key itself.
-    if ((event.target as Element).closest('button, a')) return;
+    // A focused button acts on either key itself, and a focused link on Enter alone.
+    const actsItself = event.key === ' ' ? 'button' : 'button, a';
+    if ((event.target as Element).closest(actsItself)) return;
     event.preventDefault();
     if (!event.repeat) this.toggle();
   }

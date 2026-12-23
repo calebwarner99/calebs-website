@@ -1,6 +1,6 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { httpResource } from '@angular/common/http';
-import { Component, computed, linkedSignal } from '@angular/core';
+import { Component, computed, linkedSignal, viewChild } from '@angular/core';
 import { environment } from '../../environments/environment';
 import { Exercise, WorkoutRun } from './workout-run';
 
@@ -22,6 +22,11 @@ const WORKOUTS_URL = `${environment.apiBaseUrl}/workout/workouts`;
   templateUrl: './workout.html',
 })
 export class Workout {
+  private readonly run = viewChild(WorkoutRun);
+
+  /** True too while there is no Workout to run yet, so that the visitor is never stuck. */
+  protected readonly onStartScreen = computed(() => this.run()?.onStartScreen() ?? true);
+
   protected readonly list = httpResource<WorkoutSummary[]>(() => WORKOUTS_URL);
 
   private readonly workouts = computed(() => (this.list.hasValue() ? this.list.value() : []));

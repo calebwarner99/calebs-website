@@ -74,4 +74,17 @@ describe('App', () => {
 
     expect(page.querySelector('nav .navbar-menu')!.classList).not.toContain('is-active');
   });
+
+  it('should not leave focus on a chosen link, so that keys reach the Applet', async () => {
+    const { fixture, page } = await renderAt('/');
+    // Focusing needs the page to be in the document.
+    document.body.append(page);
+    for (const link of page.querySelectorAll<HTMLAnchorElement>('nav a')) {
+      link.focus();
+      link.click();
+      await fixture.whenStable();
+      expect(document.activeElement).toBe(document.body);
+    }
+    page.remove();
+  });
 });

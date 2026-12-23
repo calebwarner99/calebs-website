@@ -1,7 +1,9 @@
 import { Injectable } from '@angular/core';
 
-/** 3, 2 and 1 count down to the end of an Exercise. */
-export type Tone = 3 | 2 | 1 | 'exercise-end' | 'workout-end';
+/** The seconds left in an Exercise that each have a tone, counting down to its end. */
+export const COUNTDOWN = [3, 2, 1] as const;
+
+export type Tone = (typeof COUNTDOWN)[number] | 'exercise-end' | 'workout-end';
 
 export interface Cue {
   tone: Tone;
@@ -26,6 +28,16 @@ const NOTES: Record<Tone, [hz: number, at: number, seconds: number][]> = {
 export class Tones {
   private context?: AudioContext;
   private notes: OscillatorNode[] = [];
+  private readonly resumeListeners = new Set<() => void>();
+
+  /**
+   * Calls the listener when audio comes back after an interruption, such as a phone call: cues
+   * still waiting are then late by as long as it lasted. Returns a way to stop listening.
+   */
+  onResume(listener: () => void): () => void {
+    this.resumeListeners.add(listener);
+    return () => this.resumeListeners.delete(listener);
+  }
 
   /**
    * Sounds these cues at their times, in place of any still waiting or sounding. The first cues
@@ -39,7 +51,7 @@ export class Tones {
     this.notes = [];
     if (cues.length === 0) return;
 
-    const context = (this.context ??= new AudioContext());
+    const context = (this.context ??= this.createContext());
     // Refused without a click or key press; the Workout runs on regardless.
     void context.resume().catch(() => undefined);
     for (const { tone, inMs } of cues) {
@@ -47,6 +59,18 @@ export class Tones {
         this.play(context, hz, context.currentTime + inMs / 1000 + at, seconds);
       }
     }
+  }
+
+  private createContext(): AudioContext {
+    const context = new AudioContext();
+    // A new context may start suspended, and its first start is no interruption.
+    let hasRun = false;
+    context.addEventListener('statechange', () => {
+      if (context.state !== 'running') return;
+      if (hasRun) this.resumeListeners.forEach((listener) => listener());
+      hasRun = true;
+    });
+    return context;
   }
 
   private play(context: AudioContext, hz: number, startsAt: number, seconds: number) {

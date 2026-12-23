@@ -17,4 +17,10 @@ export class App {
     { path: '/workout', name: 'Workout Timer' },
   ];
   protected readonly menuOpen = signal(false);
+
+  protected followLink(link: EventTarget | null) {
+    this.menuOpen.set(false);
+    // A link left focused would take Enter from the Applet it leads to.
+    (link as HTMLElement).blur();
+  }
 }

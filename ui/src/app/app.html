@@ -1,6 +1,6 @@
 <nav class="navbar" aria-label="main navigation">
   <div class="navbar-brand">
-    <a class="navbar-item has-text-weight-bold" routerLink="/" (click)="menuOpen.set(false)">
+    <a class="navbar-item" routerLink="/" (click)="followLink($event.currentTarget)">
       {{ siteName }}
     </a>
     <button
@@ -26,7 +26,7 @@
           [routerLink]="applet.path"
           routerLinkActive="is-active"
           ariaCurrentWhenActive="page"
-          (click)="menuOpen.set(false)"
+          (click)="followLink($event.currentTarget)"
         >
           {{ applet.name }}
         </a>

@@ -13,10 +13,38 @@ const LEGS = { id: 2, name: 'Legs' };
 class FakeTones {
   heard: Tone[] = [];
   private waiting: ReturnType<typeof setTimeout>[] = [];
+  private scheduledAt = 0;
+
+  private cues: Cue[] = [];
+  private suspendedAt?: number;
+  private resumed = () => {};
 
   schedule(cues: Cue[]) {
     this.waiting.forEach(clearTimeout);
+    this.cues = cues;
     this.waiting = cues.map(({ tone, inMs }) => setTimeout(() => this.heard.push(tone), inMs));
+    this.scheduledAt = Date.now();
+  }
+
+  onResume(listener: () => void) {
+    this.resumed = listener;
+    return () => (this.resumed = () => {});
+  }
+
+  /** The audio clock stops, as for a phone call, and the cues wait with it. */
+  suspend() {
+    this.waiting.forEach(clearTimeout);
+    this.suspendedAt = Date.now();
+  }
+
+  /** The audio clock carries on from where it stopped, so that waiting cues are late. */
+  resume() {
+    const ranMs = this.suspendedAt! - this.scheduledAt;
+    const late = this.cues
+      .filter(({ inMs }) => inMs > ranMs)
+      .map(({ tone, inMs }) => ({ tone, inMs: inMs - ranMs }));
+    this.schedule(late);
+    this.resumed();
   }
 }
 
@@ -88,6 +116,30 @@ describe('Workout Timer', () => {
     expect(button('Abs')).toBeDefined();
     expect(button('Legs')).toBeDefined();
     expect(button('Start Workout')).toBeUndefined();
+  });
+
+  it('offers the way back to the list only from the Start screen', async () => {
+    await respondWithList(ABS, LEGS);
+    await click('Legs');
+    await respondWithWorkout(LEGS);
+    vi.useFakeTimers();
+    const clickTimer = () => {
+      page.querySelector<HTMLElement>('.current')!.click();
+      TestBed.tick();
+    };
+
+    await click('Start Workout');
+    expect(button('All Workouts')).toBeUndefined();
+    clickTimer();
+    expect(button('All Workouts')).toBeUndefined();
+    clickTimer();
+    vi.advanceTimersByTime(30_000);
+    TestBed.tick();
+    expect(button('All Workouts')).toBeUndefined();
+
+    await click('Reset');
+    expect(button('All Workouts')).toBeDefined();
+    vi.useRealTimers();
   });
 
   const loading = () => page.querySelector('[role="status"]')?.textContent;
@@ -254,6 +306,19 @@ describe('Workout Timer', () => {
       }
 
       expect(button('Start Workout')).toBeDefined();
+    });
+
+    it('takes Space with a link focused, and leaves Enter to the link', async () => {
+      await openStartScreen();
+      const link = document.body.appendChild(document.createElement('a'));
+      link.href = '/workout';
+
+      expect(press('Enter', link).defaultPrevented).toBe(false);
+      expect(button('Start Workout')).toBeDefined();
+
+      expect(press(' ', link).defaultPrevented).toBe(true);
+      expect(button('Start Workout')).toBeUndefined();
+      link.remove();
     });
 
     it('says the Workout is complete at the end, and stays there', async () => {
@@ -595,6 +660,45 @@ describe('Workout Timer', () => {
         await click('−5s');
 
         expect(hear(5)).toEqual([3, 2, 1, 'workout-end']);
+      });
+
+      it('keeps time after the audio was suspended, repeating nothing', async () => {
+        await openStartScreen();
+        await click('Start Workout');
+        expect(hear(62)).toEqual([3]);
+
+        tones.suspend();
+        wait(0.5);
+        tones.resume();
+
+        expect(hear(0.5)).toEqual([2]);
+        expect(hear(2)).toEqual([1, 'exercise-end']);
+      });
+
+      it('drops tones missed while suspended rather than playing them late', async () => {
+        await openStartScreen();
+        await click('Start Workout');
+        wait(10);
+
+        tones.suspend();
+        wait(100);
+        tones.resume();
+
+        expect(hear(100)).toEqual([]);
+      });
+
+      it('hands the tones over again when the page becomes visible', async () => {
+        await openStartScreen();
+        await click('Start Workout');
+        wait(10);
+        // The sound output lost its place, with nothing to say that it has resumed.
+        tones.suspend();
+        wait(20);
+
+        document.dispatchEvent(new Event('visibilitychange'));
+
+        expect(hear(31)).toEqual([]);
+        expect(hear(1)).toEqual([3]);
       });
 
       it('sounds the countdown of an Exercise too short for all of it', async () => {
