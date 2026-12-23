@@ -44,3 +44,5 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 - `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`: local compose, from `.env`
 
 ## Git
+
+Never commit to main, committing to a feature branch is okay
