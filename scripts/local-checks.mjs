@@ -15,7 +15,14 @@ const checks = [
   // Fails when package-lock.json is out of step with package.json. Installs nothing.
   { name: 'lockfile-ui', directory: 'ui', command: 'npm ci --dry-run --ignore-scripts' },
   { name: 'lockfile-e2e', directory: 'e2e', command: 'npm ci --dry-run --ignore-scripts' },
-  { name: 'format', directory: 'ui', command: 'npx --no -- prettier --check .' },
+  // Also covers scripts/ and e2e/, which have no Prettier of their own.
+  {
+    name: 'format',
+    directory: 'ui',
+    command: 'npx --no -- prettier --config .prettierrc --check . ../scripts "../e2e/*.{ts,json}" ../e2e/tests',
+  },
+  // Playwright strips types without checking them.
+  { name: 'e2e-types', directory: 'e2e', command: 'npx --no -- tsc' },
   { name: 'ui-build', directory: 'ui', command: 'npx --no -- ng build' },
   // CI: a test left on `.only` fails instead of silently skipping the rest.
   {

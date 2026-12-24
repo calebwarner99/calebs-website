@@ -40,7 +40,8 @@ jobs:
       # match "packageManager" in ui/package.json
       - run: npm install -g npm@12.2.3
       - run: npm ci
-      - run: npx prettier --check .
+      # also covers scripts/ and e2e/, which have no Prettier of their own
+      - run: npx prettier --config .prettierrc --check . ../scripts "../e2e/*.{ts,json}" ../e2e/tests
       - run: npx ng build
       - run: npx ng test --watch=false
 
@@ -69,6 +70,7 @@ jobs:
       - run: npm ci
         working-directory: ui
       - run: npm ci
+      - run: npx tsc
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test
       - uses: actions/upload-artifact@v7
