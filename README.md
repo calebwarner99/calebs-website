@@ -173,6 +173,10 @@ claude --agent browser-reviewer -p "Review the current change" --allowedTools "m
 
 Install its browser first, and again after updating the version in the agent file: `npx @playwright/mcp@0.0.88 install-browser chrome-for-testing`.
 
+### Local checks
+
+In Claude Code, `/local-checks` runs whichever of the mutation tests, Sonar and browser review the change needs. A hook (`.claude/settings.json`, needs Node) stops the first `gh pr create` for each commit as a reminder; running it again goes through.
+
 ## Deploy
 
 Merging to `main` deploys both the backend and the UI.

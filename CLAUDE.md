@@ -30,6 +30,10 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 - Image: `docker build -f backend/app/Dockerfile backend/`
 - Local DB: `docker compose up -d`
 
+## Local checks
+
+Before opening a pull request, when code changed and something could have broken, run the `local-checks` skill. You decide which checks apply; static or tooling-only changes can skip them. The PR description says which checks ran, or why none did. A hook stops the first `gh pr create` for each commit as a reminder.
+
 ## Module rules
 
 - `app` -> `infra`, `core`, `api`. Composition root, controllers, wiring.
