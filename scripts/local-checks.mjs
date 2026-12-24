@@ -19,7 +19,8 @@ const checks = [
   {
     name: 'format',
     directory: 'ui',
-    command: 'npx --no -- prettier --config .prettierrc --check . ../scripts "../e2e/*.{ts,json}" ../e2e/tests',
+    command:
+      'npx --no -- prettier --config .prettierrc --check . ../scripts "../e2e/*.{ts,json}" ../e2e/tests',
   },
   // Playwright strips types without checking them.
   { name: 'e2e-types', directory: 'e2e', command: 'npx --no -- tsc' },
