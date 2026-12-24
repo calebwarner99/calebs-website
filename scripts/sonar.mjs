@@ -1,4 +1,4 @@
-// Analyzes the backend and UI on the local SonarQube and lists the open issues.
+// Analyzes the backend and UI on the local SonarQube and lists the open issues, failing if any.
 // Run from anywhere: node scripts/sonar.mjs
 import { execSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -55,6 +55,7 @@ for (const project of projects) {
     `/api/issues/search?componentKeys=${project}&resolved=false&ps=500`,
   );
   console.log(`\n${project}: ${total} open issues. ${host}/dashboard?id=${project}`);
+  if (total > 0) process.exitCode = 1;
   for (const { severity, component, line, message } of issues) {
     console.log(`  ${severity} ${component.split(':')[1]}:${line ?? '-'} ${message}`);
   }

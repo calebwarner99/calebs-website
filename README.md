@@ -150,7 +150,7 @@ Then analyze the backend and UI, with their coverage, and list the open issues:
 
 ```sh
 node scripts/sonar.mjs
-docker compose stop sonarqube            # when done
+docker compose stop sonarqube            # when done; idle, it holds a few GB of memory
 ```
 
 It needs the UI's packages installed. Note that `docker compose down -v` would also delete the local database.
@@ -175,7 +175,7 @@ Install its browser first, and again after updating the version in the agent fil
 
 ### Local checks
 
-In Claude Code, `/local-checks` runs whichever of the mutation tests, Sonar and browser review the change needs. A hook (`.claude/settings.json`, needs Node) stops the first `gh pr create` for each commit as a reminder; running it again goes through.
+`node scripts/local-checks.mjs` runs the formatting check, UI build, tests, mutation tests, E2E tests and Sonar, and ends in PASS or FAIL. It needs what each of those needs, above and below. In Claude Code, `/local-checks` runs the script and the browser review, as the change needs. A hook (`.claude/settings.json`, needs Node) stops the first `gh pr create` for each commit as a reminder; running it again goes through.
 
 ## Deploy
 

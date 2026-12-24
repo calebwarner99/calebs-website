@@ -52,3 +52,6 @@ plans/
 ### SonarQube scanner ###
 .sonar/
 .scannerwork/
+
+### Local check logs ###
+.local-checks/

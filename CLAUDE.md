@@ -27,6 +27,7 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 - UI: `npm start`, `npx ng build`, `npx ng test --watch=false` (in `ui/`)
 - E2E: `npx playwright test` (in `e2e/`)
 - Sonar: `node scripts/sonar.mjs` (needs `SONAR_TOKEN` in `.env`: see `README.md`)
+- All local checks: `node scripts/local-checks.mjs`
 - Image: `docker build -f backend/app/Dockerfile backend/`
 - Local DB: `docker compose up -d`
 
