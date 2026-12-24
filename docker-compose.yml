@@ -15,5 +15,34 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql
 
+  # Code analysis, local only: node scripts/sonar.mjs
+  sonarqube:
+    image: sonarqube:26.12.0.136340-community
+    profiles: [sonar]
+    environment:
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
+    ports:
+      - "127.0.0.1:9000:9000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9000/api/system/status | grep -q UP"]
+      interval: 5s
+      retries: 60
+    volumes:
+      - sonarqube-data:/opt/sonarqube/data
+      - sonarqube-extensions:/opt/sonarqube/extensions
+      - sonarqube-logs:/opt/sonarqube/logs
+
+  sonar-scanner:
+    image: sonarsource/sonar-scanner-cli:12.5.0.4351_8.5.0
+    profiles: [sonar]
+    environment:
+      SONAR_HOST_URL: http://sonarqube:9000
+      SONAR_TOKEN: ${SONAR_TOKEN:-}
+    volumes:
+      - ./ui:/usr/src
+
 volumes:
   postgres-data:
+  sonarqube-data:
+  sonarqube-extensions:
+  sonarqube-logs:

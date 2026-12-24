@@ -26,6 +26,7 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 - Backend run: `mvn -B install -DskipTests` then `mvn -pl app spring-boot:run` (in `backend/`)
 - UI: `npm start`, `npx ng build`, `npx ng test --watch=false` (in `ui/`)
 - E2E: `npx playwright test` (in `e2e/`)
+- Sonar: `node scripts/sonar.mjs` (needs `SONAR_TOKEN` in `.env`: see `README.md`)
 - Image: `docker build -f backend/app/Dockerfile backend/`
 - Local DB: `docker compose up -d`
 
@@ -50,6 +51,7 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 - `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`: database name and login. Local compose and the backend both read them from `.env`
 - `POSTGRES_HOST`, `POSTGRES_PORT`: database address, default `localhost` and `5432`
 - `SPRING_DATASOURCE_URL`, `_USERNAME`, `_PASSWORD`: override the above for a hosted database
+- `SONAR_TOKEN`: user token for the local SonarQube, read from `.env` by `scripts/sonar.mjs`
 
 ## Git
 

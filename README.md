@@ -142,6 +142,19 @@ Mutation tests check that the `core` tests fail when the code is wrong. Run them
 mvn -B -pl core test-compile org.pitest:pitest-maven:mutationCoverage
 ```
 
+### Sonar
+
+SonarQube Community Build runs locally only, in Docker. First time: run `docker compose --profile sonar up -d sonarqube`, open http://localhost:9000, log in as `admin` / `admin` and set a new password. Create a token of type User under My Account > Security, and put it in `.env` as `SONAR_TOKEN`.
+
+Then analyze the backend and UI, with their coverage, and list the open issues:
+
+```sh
+node scripts/sonar.mjs
+docker compose stop sonarqube            # when done
+```
+
+It needs the UI's packages installed. Note that `docker compose down -v` would also delete the local database.
+
 End-to-end tests run in Chromium against the database, backend and UI dev server, starting whichever is not already running. They need the root `.env` and Docker. In `e2e/`:
 
 ```sh
