@@ -155,7 +155,7 @@ docker compose stop sonarqube            # when done; idle, it holds a few GB of
 
 It needs the UI's packages installed. Note that `docker compose down -v` would also delete the local database.
 
-End-to-end tests run in Chromium against the database, backend and UI dev server, starting whichever is not already running. They need the root `.env` and Docker. In `e2e/`:
+End-to-end tests run in Chromium against the database and their own backend (`:8081`) and UI dev server (`:4201`), so dev servers on `:8080` and `:4200` can stay up and are never what gets tested. They need the root `.env` and Docker. In `e2e/`:
 
 ```sh
 npm ci
@@ -175,7 +175,7 @@ Install its browser first, and again after updating the version in the agent fil
 
 ### Local checks
 
-`node scripts/local-checks.mjs` runs the formatting check, UI build, tests, mutation tests, E2E tests and Sonar, and ends in PASS or FAIL. It needs what each of those needs, above and below. In Claude Code, `/local-checks` runs the script and the browser review, as the change needs. A hook (`.claude/settings.json`, needs Node) stops the first `gh pr create` for each commit as a reminder; running it again goes through.
+`node scripts/local-checks.mjs` runs the lockfile checks, formatting check, UI build, tests, mutation tests, E2E tests, Docker image build and Sonar, and ends in PASS or FAIL. It needs what each of those needs, above and below. A check that hangs is stopped and fails. In Claude Code, `/local-checks` runs the script and the browser review, as the change needs. A hook (`.claude/settings.json`, needs Node) stops the first `gh pr create` for each commit as a reminder; running it again goes through.
 
 ## Deploy
 

@@ -1,34 +1,99 @@
 // Runs every local check that needs no judgment and ends in PASS or FAIL.
 // Run from anywhere: node scripts/local-checks.mjs
-import { spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeSync } from 'node:fs';
 
 const root = new URL('..', import.meta.url);
 const logs = '.local-checks';
+const windows = process.platform === 'win32';
 
 if (existsSync(new URL('.env', root))) process.loadEnvFile(new URL('.env', root));
 
-// [name, directory, command, why it is skipped]
+// `minutes` only catches a hang, so it is far above a normal run: 5 unless set.
 const checks = [
-  ['format', 'ui', 'npx prettier --check .'],
-  ['ui-build', 'ui', 'npx ng build'],
-  ['ui-tests', 'ui', 'npx ng test --watch=false'],
-  ['backend-tests', 'backend', 'mvn -B verify'],
-  [
-    'mutation-tests',
-    'backend',
+  // Fails when package-lock.json is out of step with package.json. Installs nothing.
+  { name: 'lockfile-ui', directory: 'ui', command: 'npm ci --dry-run --ignore-scripts' },
+  { name: 'lockfile-e2e', directory: 'e2e', command: 'npm ci --dry-run --ignore-scripts' },
+  { name: 'format', directory: 'ui', command: 'npx prettier --check .' },
+  { name: 'ui-build', directory: 'ui', command: 'npx ng build' },
+  // CI: a test left on `.only` fails instead of silently skipping the rest.
+  { name: 'ui-tests', directory: 'ui', command: 'npx ng test --watch=false', env: { CI: '1' } },
+  { name: 'backend-tests', directory: 'backend', command: 'mvn -B verify' },
+  {
+    name: 'mutation-tests',
+    directory: 'backend',
     // 100: any mutant that survives fails the check.
-    'mvn -B -pl core test-compile org.pitest:pitest-maven:mutationCoverage -DmutationThreshold=100',
-  ],
-  ['e2e', 'e2e', 'npx playwright test'],
-  ['sonar', '.', 'node scripts/sonar.mjs', !process.env.SONAR_TOKEN && 'no SONAR_TOKEN in .env'],
+    command:
+      'mvn -B -pl core test-compile org.pitest:pitest-maven:mutationCoverage -DmutationThreshold=100',
+  },
+  { name: 'e2e', directory: 'e2e', command: 'npx playwright test --forbid-only' },
+  {
+    name: 'image',
+    directory: '.',
+    command: 'docker build -f backend/app/Dockerfile backend/',
+    minutes: 10,
+  },
+  {
+    name: 'sonar',
+    directory: '.',
+    command: 'node scripts/sonar.mjs',
+    minutes: 10,
+    skip: !process.env.SONAR_TOKEN && 'no SONAR_TOKEN in .env',
+  },
 ];
+
+// The shell's children outlive it unless the whole tree is killed.
+function killTree(pid) {
+  try {
+    if (windows) execFileSync('taskkill', ['/pid', String(pid), '/t', '/f'], { stdio: 'ignore' });
+    else process.kill(-pid, 'SIGKILL');
+  } catch {
+    // Already gone.
+  }
+}
+
+let running;
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => {
+    if (running) killTree(running);
+    process.exit(1);
+  });
+}
+
+// Resolves to whether the command succeeded within its time limit.
+function run({ directory, command, env, minutes = 5 }, file) {
+  return new Promise((resolve) => {
+    const child = spawn(command, {
+      cwd: new URL(`${directory}/`, root),
+      env: { ...process.env, NO_COLOR: '1', ...env },
+      shell: true,
+      // Its own process group, so that killTree reaches the children.
+      detached: !windows,
+      stdio: ['ignore', file, file],
+    });
+    running = child.pid;
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killTree(child.pid);
+    }, minutes * 60_000);
+    const done = (passed) => {
+      clearTimeout(timer);
+      running = undefined;
+      if (timedOut) writeSync(file, `\nStopped: still running after ${minutes} minutes.\n`);
+      resolve(passed && !timedOut);
+    };
+    child.on('error', () => done(false));
+    child.on('exit', (status) => done(status === 0));
+  });
+}
 
 mkdirSync(new URL(logs, root), { recursive: true });
 
 const failed = [];
 const skipped = [];
-for (const [name, directory, command, skip] of checks) {
+for (const check of checks) {
+  const { name, skip } = check;
   if (skip) {
     skipped.push(name);
     console.log(`SKIPPED  ${name}: ${skip}`);
@@ -37,18 +102,17 @@ for (const [name, directory, command, skip] of checks) {
   const log = `${logs}/${name}.log`;
   const file = openSync(new URL(log, root), 'w');
   const started = Date.now();
-  const { status } = spawnSync(command, {
-    cwd: new URL(`${directory}/`, root),
-    env: { ...process.env, NO_COLOR: '1' },
-    shell: true,
-    stdio: ['ignore', file, file],
-  });
+  const passed = await run(check, file);
   closeSync(file);
   const seconds = Math.round((Date.now() - started) / 1000);
-  console.log(`${status === 0 ? 'PASS   ' : 'FAIL   '}  ${name} (${seconds}s)`);
-  if (status !== 0) {
+  console.log(`${passed ? 'PASS   ' : 'FAIL   '}  ${name} (${seconds}s)`);
+  if (!passed) {
     failed.push(name);
-    const tail = readFileSync(new URL(log, root), 'utf8').trimEnd().split('\n').slice(-25);
+    // npm ends a lockfile error with its help text, which would push the cause out of the tail.
+    const [output] = readFileSync(new URL(log, root), 'utf8').split(
+      'npm error Clean install a project',
+    );
+    const tail = output.trimEnd().split('\n').slice(-25);
     console.log(`${tail.map((line) => `    ${line}`).join('\n')}\n    Full log: ${log}`);
   }
 }
