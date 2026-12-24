@@ -1,6 +1,6 @@
 // Runs every local check that needs no judgment and ends in PASS or FAIL.
 // Run from anywhere: node scripts/local-checks.mjs
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeSync } from 'node:fs';
 
 const root = new URL('..', import.meta.url);
@@ -9,15 +9,21 @@ const windows = process.platform === 'win32';
 
 if (existsSync(new URL('.env', root))) process.loadEnvFile(new URL('.env', root));
 
+// `npx --no` fails on a missing package instead of downloading it.
 // `minutes` only catches a hang, so it is far above a normal run: 5 unless set.
 const checks = [
   // Fails when package-lock.json is out of step with package.json. Installs nothing.
   { name: 'lockfile-ui', directory: 'ui', command: 'npm ci --dry-run --ignore-scripts' },
   { name: 'lockfile-e2e', directory: 'e2e', command: 'npm ci --dry-run --ignore-scripts' },
-  { name: 'format', directory: 'ui', command: 'npx prettier --check .' },
-  { name: 'ui-build', directory: 'ui', command: 'npx ng build' },
+  { name: 'format', directory: 'ui', command: 'npx --no -- prettier --check .' },
+  { name: 'ui-build', directory: 'ui', command: 'npx --no -- ng build' },
   // CI: a test left on `.only` fails instead of silently skipping the rest.
-  { name: 'ui-tests', directory: 'ui', command: 'npx ng test --watch=false', env: { CI: '1' } },
+  {
+    name: 'ui-tests',
+    directory: 'ui',
+    command: 'npx --no -- ng test --watch=false',
+    env: { CI: '1' },
+  },
   { name: 'backend-tests', directory: 'backend', command: 'mvn -B verify' },
   {
     name: 'mutation-tests',
@@ -26,7 +32,13 @@ const checks = [
     command:
       'mvn -B -pl core test-compile org.pitest:pitest-maven:mutationCoverage -DmutationThreshold=100',
   },
-  { name: 'e2e', directory: 'e2e', command: 'npx playwright test --forbid-only' },
+  {
+    name: 'e2e',
+    directory: 'e2e',
+    command: 'npx --no -- playwright test --forbid-only',
+    // Above Playwright's own 5 minute wait for the backend, which says more when it gives up.
+    minutes: 10,
+  },
   {
     name: 'image',
     directory: '.',
@@ -38,6 +50,8 @@ const checks = [
     directory: '.',
     command: 'node scripts/sonar.mjs',
     minutes: 10,
+    // Killing the process tree does not reach a container.
+    afterTimeout: 'docker rm -f calebs-website-sonar-scanner',
     skip: !process.env.SONAR_TOKEN && 'no SONAR_TOKEN in .env',
   },
 ];
@@ -61,7 +75,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 }
 
 // Resolves to whether the command succeeded within its time limit.
-function run({ directory, command, env, minutes = 5 }, file) {
+function run({ directory, command, env, minutes = 5, afterTimeout }, file) {
   return new Promise((resolve) => {
     const child = spawn(command, {
       cwd: new URL(`${directory}/`, root),
@@ -76,6 +90,7 @@ function run({ directory, command, env, minutes = 5 }, file) {
     const timer = setTimeout(() => {
       timedOut = true;
       killTree(child.pid);
+      if (afterTimeout) spawnSync(afterTimeout, { shell: true, stdio: 'ignore' });
     }, minutes * 60_000);
     const done = (passed) => {
       clearTimeout(timer);
@@ -112,7 +127,10 @@ for (const check of checks) {
     const [output] = readFileSync(new URL(log, root), 'utf8').split(
       'npm error Clean install a project',
     );
-    const tail = output.trimEnd().split('\n').slice(-25);
+    const lines = output.trimEnd().split('\n');
+    // Maven ends with boilerplate: its [ERROR] lines name the failing test.
+    const errors = lines.filter((line) => line.startsWith('[ERROR]'));
+    const tail = errors.length ? errors.slice(0, 25) : lines.slice(-25);
     console.log(`${tail.map((line) => `    ${line}`).join('\n')}\n    Full log: ${log}`);
   }
 }

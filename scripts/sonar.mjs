@@ -38,7 +38,8 @@ run(
   'backend',
 );
 run('npx ng test --watch=false --coverage', 'ui');
-run('docker compose --profile sonar run --rm sonar-scanner');
+// Named so that local-checks.mjs can remove it if it hangs.
+run('docker compose --profile sonar run --rm --name calebs-website-sonar-scanner sonar-scanner');
 
 // The server works through the uploads after the scanners return.
 for (const project of projects) {
