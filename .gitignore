@@ -45,3 +45,13 @@ build/
 ### Local plans ###
 plans/
 .neon
+
+### Browser review output ###
+.playwright-mcp/
+
+### SonarQube scanner ###
+.sonar/
+.scannerwork/
+
+### Local check logs ###
+.local-checks/

@@ -127,6 +127,57 @@ Backend tests need Docker: they run against a temporary PostgreSQL container.
 (cd ui && npx ng build && npx ng test --watch=false)
 ```
 
+Coverage is reported, with no minimum:
+
+```sh
+(cd backend && mvn -B verify)                        # backend/app/target/site/jacoco-aggregate/index.html
+(cd ui && npx ng test --watch=false --coverage)      # ui/coverage/ui/index.html
+```
+
+The backend report covers all modules together, so the tests in `app` count toward `core` and `infra`.
+
+Mutation tests check that the `core` tests fail when the code is wrong. Run them on demand, in `backend/`; the report is in `backend/core/target/pit-reports/`:
+
+```sh
+mvn -B -pl core test-compile org.pitest:pitest-maven:mutationCoverage
+```
+
+### Sonar
+
+SonarQube Community Build runs locally only, in Docker. First time: run `docker compose --profile sonar up -d sonarqube`, open http://localhost:9000, log in as `admin` / `admin` and set a new password. Create a token of type User under My Account > Security, and put it in `.env` as `SONAR_TOKEN`.
+
+Then analyze the backend and UI, with their coverage, and list the open issues:
+
+```sh
+node scripts/sonar.mjs
+docker compose stop sonarqube            # when done; idle, it holds a few GB of memory
+```
+
+It needs the UI's packages installed. Note that `docker compose down -v` would also delete the local database.
+
+End-to-end tests run in Chromium against the database and their own backend (`:8081`) and UI dev server (`:4201`), so dev servers on `:8080` and `:4200` can stay up and are never what gets tested. They need the root `.env` and Docker. In `e2e/`:
+
+```sh
+npm ci
+npx playwright install chromium   # first time, and after updating Playwright
+npx tsc                           # type check: Playwright does not do it
+npx playwright test
+```
+
+A failed run keeps a report: `npx playwright show-report`.
+
+The `browser-reviewer` agent (`.claude/agents/`) tries a change in a headless browser through Playwright MCP and reports console errors, network errors and broken behavior without editing. With the app running, ask Claude Code to use it, or from the repo root:
+
+```sh
+claude --agent browser-reviewer -p "Review the current change" --allowedTools "mcp__playwright__*" "Bash(git *)" "Bash(curl *)"
+```
+
+Install its browser first, and again after updating the version in the agent file: `npx @playwright/mcp@0.0.88 install-browser chrome-for-testing`.
+
+### Local checks
+
+`node scripts/local-checks.mjs` runs the lockfile checks, formatting check, E2E type check, UI build, tests, mutation tests, E2E tests, Docker image build and Sonar, and ends in PASS or FAIL. It needs what each of those needs, above and below. A check that hangs is stopped and fails. In Claude Code, `/local-checks` runs the script and the browser review, as the change needs. A hook (`.claude/settings.json`, needs Node) stops the first `gh pr create` for each commit as a reminder; running it again goes through.
+
 ## Deploy
 
 Merging to `main` deploys both the backend and the UI.
