@@ -34,7 +34,7 @@ const BACKUPS = 'This reaches the folder that holds backups of the personal data
 const DEFAULTS = 'Without test settings, this uses the personal database.';
 const INSTEAD =
   ' AI agents use the test database: `dev.cmd test` (UI :4201, backend :8081), or ' +
-  '`docker compose -f docker-compose.test.yml ...` (:5433). See "Personal database" in CLAUDE.md.';
+  '`docker compose -p calebs-website-test -f docker-compose.test.yml ...` (:5433). See "Personal database" in CLAUDE.md.';
 
 /** Splits off heredoc bodies, which are data unless the command that reads them runs them. */
 function takeHeredocs(command) {
@@ -144,10 +144,19 @@ function fromProgram(words) {
     const { text } = words[i];
     if (text === 'timeout') i += /^\d/.test(words[i + 1]?.text ?? '') ? 2 : 1;
     else if (KEYWORD.test(text) || /^\w+=/.test(text) || /^\$[\w:]+(=|$)/.test(text)) i++;
-    else if (i > 0 && text.startsWith('-')) i++;
+    // Options of the words above, as in `xargs -n 1`.
+    else if (i > 0 && /^(-|\d+$)/.test(text)) i++;
     else break;
   }
   return words.slice(i);
+}
+
+/** What curl's and wget's header options hold: `Origin: http://localhost:4200` is not where a call goes. */
+function headerValues(args) {
+  return args.flatMap((arg, i) => {
+    if (/^(-\w*H|--header)$/.test(args[i - 1] ?? '')) return [arg];
+    return /^(?:-H|--header=)([\s\S]+)$/.exec(arg)?.slice(1) ?? [];
+  });
 }
 
 /** Whether a PostgreSQL client names a port or host that is not the personal database's. */
@@ -158,18 +167,31 @@ function namesAnotherDatabase(text) {
   return !!host && !new RegExp(`^${HOST}$`, 'i').test(host);
 }
 
-function checkDocker(args, text) {
-  const listing = /^(ps|images|version|info)$/.test(args[0]) || args[1] === 'ls';
-  if (listing) return;
+function checkDocker(all, text, whole) {
+  const args = all[0] === 'container' ? all.slice(1) : all;
+  if (args.includes('prune') && /^(prune|system|volume)$/.test(args[0])) {
+    return 'This can delete the container or volume of the personal database.';
+  }
+  if (/^(ps|ls|images|version|info)$/.test(args[0]) || args[1] === 'ls') return;
   if (/\bcalebs-website[-_](postgres(-1|-data)?|default)\b/.test(text)) return DATABASE;
-  if (/^(volume|system)$/.test(args[0]) && args[1] === 'prune') {
-    return 'This can delete the volume of the personal database.';
+  // Containers picked from a list, by $(docker ps -q), a variable, xargs or a pipe, can include the personal one.
+  if (
+    /^(stop|kill|rm|restart|pause)$/.test(args[0]) &&
+    /\bdocker\s+(container\s+)?(ps|ls)\b/.test(whole)
+  ) {
+    const targets = args.slice(1).filter((arg) => !/^(-|\d+$)/.test(arg));
+    const unknown = !targets.length || targets.some((arg) => /[$`]/.test(arg));
+    if (unknown && !whole.includes('name=calebs-website-test')) return DATABASE;
   }
   // Elsewhere in a container, localhost is the container itself.
   if (args[0] === 'run' && /host\.docker\.internal|--net(work)?[=\s]host\b/.test(text)) {
     if (PERSONAL_ADDRESS.test(text)) return DATABASE;
   }
-  if (args[0] !== 'compose' || /docker-compose\.test\.yml|calebs-website-test\b/.test(text)) return;
+  if (args[0] !== 'compose') return;
+  // The test database's file under the personal project's name would replace the personal container.
+  if (/(\s-p|--project-name|COMPOSE_PROJECT_NAME)[=\s]*calebs-website(?![\w-])/.test(text))
+    return DATABASE;
+  if (/docker-compose\.test\.yml|calebs-website-test\b/.test(text)) return;
   const acts =
     /^(up|down|start|stop|restart|rm|kill|pause|create|run|exec|cp|attach|logs|export|commit)$/;
   const takesValue =
@@ -220,7 +242,7 @@ function checkCommand(command, powershell) {
       continue;
     }
     if (/^docker(-compose)?$/.test(program)) {
-      const reason = checkDocker(program === 'docker' ? args : ['compose', ...args], text);
+      const reason = checkDocker(program === 'docker' ? args : ['compose', ...args], text, rest);
       if (reason) return reason;
       continue;
     }
@@ -250,9 +272,16 @@ function checkCommand(command, powershell) {
       NETWORK_CLIENT.test(program) ||
       unquoted.some((word) => NETWORK_CLIENT.test(programName(word)));
     if (isClient) {
-      if (PERSONAL_ADDRESS.test(text)) return SITE;
+      const headers = headerValues(all.map((word) => word.text));
+      const without = (from) =>
+        headers.reduce((left, value) => left.replace(value, () => ''), from);
+      if (PERSONAL_ADDRESS.test(without(text))) return SITE;
       // As in `for p in 8080 4200; do curl localhost:$p; done`.
-      if (LOCAL_VARIABLE_PORT.test(text) && new RegExp(`\\b${PORTS}\\b`).test(rest)) return SITE;
+      if (
+        LOCAL_VARIABLE_PORT.test(without(text)) &&
+        new RegExp(`\\b${PORTS}\\b`).test(without(rest))
+      )
+        return SITE;
     }
   }
 
