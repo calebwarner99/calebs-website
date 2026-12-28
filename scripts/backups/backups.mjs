@@ -205,8 +205,9 @@ export async function setUpKeys(target, { askNew, ask }) {
     throw new Error(
       `This machine has a public key, but its private key is missing: ${privatePath}. If the backup ` +
         'folder moved, correct BACKUP_DIR or move the private key there too. Setup never replaces keys, ' +
-        `so nothing changed. Only if the private key is lost: delete ${target.publicKey} and run setup ` +
-        'again. Older backups then stay unreadable.',
+        `so nothing changed. Only if the private key is lost: set BACKUP_DIR to a new, empty folder, delete ` +
+        `${target.publicKey} and run setup again. Keep the old backups, in case the key turns up: ` +
+        'nothing else can open them.',
     );
   }
 
@@ -349,7 +350,10 @@ async function swap(target, rowsWritten) {
     throw error;
   });
   if (outcome.trim()) {
-    throw new Error('The current data changed during the restore. Stop the Site, then try again.');
+    throw new Error(
+      "The current data may have changed during the restore (PostgreSQL's own upkeep can also cause " +
+        'this). Make sure the Site is stopped, then try again.',
+    );
   }
 }
 

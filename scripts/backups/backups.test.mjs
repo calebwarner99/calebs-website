@@ -50,7 +50,8 @@ async function startDatabase(user, database) {
   const id = docker([
     ...['run', '-d', '--rm', '--tmpfs', '/var/lib/postgresql'],
     ...settings.flatMap((setting) => ['-e', setting]),
-    'postgres:18',
+    // Autovacuum writes statistics, which restore can take for a change of the data.
+    ...['postgres:18', '-c', 'autovacuum=off'],
   ]).trim();
   containers.push(id);
   for (let tries = 0; ; tries++) {
@@ -193,7 +194,10 @@ test('does not replace data that changed after it was backed up', async () => {
     if (message === 'Restoring...') query(id, `INSERT INTO review (name) VALUES ('Fake late');`);
   };
 
-  await assert.rejects(restore(target, backup, { ...answer(), say }), /changed during the restore/);
+  await assert.rejects(
+    restore(target, backup, { ...answer(), say }),
+    /may have changed during the restore/,
+  );
 
   assert.match(contents(id), /Fake late/);
   assert.equal(databases(id), names);

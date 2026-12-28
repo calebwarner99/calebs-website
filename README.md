@@ -143,7 +143,7 @@ This replaces the **whole** personal database, for every applet, with what it he
 4. It backs up the current data, to a file ending in `_before-restore.dump.asc`, and prints its name.
 5. It ends with `Restored ...` and the command that takes you back to the data from before. Then start the Site with `.\dev.cmd`.
 
-The current data is replaced only in the last moment, once the backup has been restored completely beside it. If anything fails before that, such as a wrong passphrase or a damaged file, nothing changes. If the current data changes meanwhile, it stops too: try again.
+The current data is replaced only in the last moment, once the backup has been restored completely beside it. If anything fails before that, such as a wrong passphrase or a damaged file, nothing changes. It also stops if the current data may have changed meanwhile. PostgreSQL's own upkeep can cause that too: make sure the Site is stopped, then try again.
 
 #### On a new machine
 
