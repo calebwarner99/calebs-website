@@ -1,14 +1,15 @@
 import { afterNextRender, Component, computed, inject, Injector, signal } from '@angular/core';
-import { applyEach, form, FormField, validate } from '@angular/forms/signals';
+import { applyEach, form, FormField, SchemaPath, validate } from '@angular/forms/signals';
 import { warnBeforeLeaving } from '../leave-warning';
+import { AmountField } from './amount-field/amount-field';
 import { DateField } from './date-field/date-field';
 import { GrowingText } from './growing-text/growing-text';
-import { formatCents, isAmount, lineTotal, partsTotal } from './money';
+import { formatCents, isAmount, lineTotal, partsTotals } from './money';
 import {
   emptyEntries,
   emptyPart,
   emptyService,
-  Part,
+  noTaxes,
   ReportEntries,
   today,
   withoutEmptyRows,
@@ -24,8 +25,16 @@ function download(file: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
+function mustBeAmount(field: SchemaPath<string>) {
+  validate(field, ({ value }) =>
+    isAmount(value())
+      ? undefined
+      : { kind: 'amount', message: 'Enter a number of zero or more, such as 2 or 12.50.' },
+  );
+}
+
 @Component({
-  imports: [DateField, FormField, GrowingText],
+  imports: [AmountField, DateField, FormField, GrowingText],
   selector: 'app-vehicle',
   styleUrl: './vehicle.scss',
   templateUrl: './vehicle.html',
@@ -40,14 +49,10 @@ export class Vehicle {
 
   protected readonly form = form(this.entries, (entries) => {
     applyEach(entries.parts, (part) => {
-      for (const amount of [part.quantity, part.unitCost]) {
-        validate(amount, ({ value }) =>
-          isAmount(value())
-            ? undefined
-            : { kind: 'amount', message: 'Enter a number of zero or more, such as 2 or 12.50.' },
-        );
-      }
+      mustBeAmount(part.quantity);
+      mustBeAmount(part.unitCost);
     });
+    mustBeAmount(entries.taxes.rate);
   });
 
   protected readonly ownerFields = [
@@ -71,8 +76,10 @@ export class Vehicle {
     { key: 'unitCost', label: 'Unit cost ($)' },
   ] as const;
 
-  protected readonly partsTotal = computed(() =>
-    this.form.parts().valid() ? formatCents(partsTotal(this.entries().parts)) : '—',
+  protected readonly lineTotal = lineTotal;
+  protected readonly formatCents = formatCents;
+  protected readonly totals = computed(() =>
+    partsTotals(this.entries().parts, this.entries().taxes),
   );
 
   protected readonly generating = signal(false);
@@ -83,15 +90,12 @@ export class Vehicle {
   constructor() {
     warnBeforeLeaving(() => {
       const [entered, untouched] = [this.entries(), this.untouched()].map((entries) =>
-        JSON.stringify(withoutEmptyRows(entries)),
+        // Taxes without a rate are like an empty row.
+        JSON.stringify({ ...withoutEmptyRows(entries), taxes: entries.taxes.rate.trim() }),
       );
       // A partly filled date is an entry too, but only the field itself knows of it.
       return entered !== untouched || this.form().invalid();
     });
-  }
-
-  protected lineTotal(part: Part): string {
-    return isAmount(part.quantity) && isAmount(part.unitCost) ? formatCents(lineTotal(part)) : '—';
   }
 
   protected addService() {
@@ -108,11 +112,25 @@ export class Vehicle {
       [rows]: entries[rows].filter((_, i) => i !== index),
     }));
     // The focused button is gone: the next row's takes over, or "Add another" after the last row.
-    const moveFocus = () => {
+    this.afterRender(() => {
       const next = section.querySelectorAll<HTMLElement>('.remove button')[index];
       (next ?? section.querySelector<HTMLElement>('.add')).focus();
-    };
-    afterNextRender({ write: moveFocus }, { injector: this.injector });
+    });
+  }
+
+  protected addTaxes() {
+    this.form.taxes().value.set({ added: true, rate: '' });
+    // The rate takes the place of the focused button.
+    this.afterRender(() => this.form.taxes.rate().focusBoundControl());
+  }
+
+  protected removeTaxes(section: HTMLElement) {
+    this.form.taxes().value.set(noTaxes());
+    this.afterRender(() => section.querySelector<HTMLElement>('.add-taxes')!.focus());
+  }
+
+  private afterRender(write: () => void) {
+    afterNextRender({ write }, { injector: this.injector });
   }
 
   protected clear() {
