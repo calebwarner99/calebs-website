@@ -7,6 +7,12 @@ import { Part, ReportEntries, Service, withoutEmptyRows } from './report-entries
 
 // Every width is fixed, as pdfmake lets a long unbroken word push a `*` or `auto` column off the page.
 
+/**
+ * The lowest a section's title may start, in points from the top of the page. Leaves room above the
+ * bottom margin for the title, the table's header and the first line of its first row.
+ */
+const LOWEST_SECTION_TITLE = 692;
+
 const fontUrl = (path: string) => new URL(`fonts/${path}`, document.baseURI).href;
 
 /** `YYYY-MM-DD` as `MM/DD/YYYY`. */
@@ -18,10 +24,11 @@ function formatDate(date: string): string {
 /** One line for each value. A blank one keeps its line. */
 const lines = (...values: string[]): Content[] => values.map((value) => value.trim() || ' ');
 
-const headings = (...names: string[]): TableCell[] =>
-  names.map((text) => ({ text, bold: true, fillColor: '#f5f5f5' }));
-
 const right = (text: string) => ({ text, alignment: 'right' as const });
+
+const heading = (text: string) => ({ text, bold: true, fillColor: '#f5f5f5' });
+
+const numberHeading = (text: string) => ({ ...heading(text), ...right(text) });
 
 const sectionTitle = (text: string): Content => ({
   text,
@@ -40,7 +47,7 @@ function servicesSection(services: Service[]): Content[] {
         headerRows: 1,
         widths: ['50%', '50%'],
         body: [
-          headings('Service description', 'Notes'),
+          [heading('Service description'), heading('Notes')],
           ...services.map(({ description, notes }) => [description, notes]),
         ],
       },
@@ -66,7 +73,13 @@ function partsSection(parts: Part[]): Content[] {
         headerRows: 1,
         widths: ['30%', '27%', '12%', '14%', '17%'],
         body: [
-          headings('Part name/detail', 'Notes', 'Quantity', 'Unit cost', 'Line total'),
+          [
+            heading('Part name/detail'),
+            heading('Notes'),
+            numberHeading('Quantity'),
+            numberHeading('Unit cost'),
+            numberHeading('Line total'),
+          ],
           ...parts.map((part) => [
             part.name,
             part.notes,
@@ -99,9 +112,8 @@ export function createReportPdf(entries: ReportEntries): Promise<Blob> {
       pageSize: 'LETTER',
       info: { title: 'Vehicle Maintenance Report' },
       defaultStyle: { font: 'Roboto', fontSize: 10 },
-      // Never leaves a section's title at the foot of a page, away from its table.
-      pageBreakBefore: (node, { getFollowingNodesOnPage }) =>
-        node.headlineLevel === 1 && getFollowingNodesOnPage().length === 0,
+      pageBreakBefore: (node) =>
+        node.headlineLevel === 1 && node.startPosition.top > LOWEST_SECTION_TITLE,
       content: [
         {
           text: 'Vehicle Maintenance Report',

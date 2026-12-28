@@ -152,13 +152,18 @@ describe('Vehicle Report', () => {
     await click('Add another', section(name));
     await type(label, 'third', rows(name)[2]);
 
+    const button = (within: HTMLElement, text: string) =>
+      [...within.querySelectorAll('button')].find((b) => b.textContent!.trim() === text);
     await click('Remove', rows(name)[1]);
+    expect(document.activeElement).toBe(button(rows(name)[1], 'Remove'));
 
     expect(rows(name).map((row) => field(label, row).value)).toEqual(['first', 'third']);
 
-    await click('Remove', rows(name)[0]);
+    await click('Remove', rows(name)[1]);
+    expect(document.activeElement).toBe(button(section(name), 'Add another'));
     await click('Remove', rows(name)[0]);
     expect(rows(name)).toHaveLength(0);
+    expect(document.activeElement).toBe(button(section(name), 'Add another'));
     await click('Add another', section(name));
     expect(rows(name).map((row) => field(label, row).value)).toEqual(['']);
   });
@@ -194,17 +199,19 @@ describe('Vehicle Report', () => {
       for (const invalid of ['-1', 'two', '1,5', '1.2.3', '.', '1e3', 'NaN']) {
         await type(label, invalid);
         expect(error(), invalid).toContain('Enter a number of zero or more');
+        expect(field(label).getAttribute('aria-invalid')).toBe('true');
       }
       expect(section('Parts').textContent).toContain('Total parts cost: —');
 
       await click('Generate Report');
       expect(createPdf).not.toHaveBeenCalled();
       expect(document.activeElement).toBe(field(label));
-      expect(page.querySelector('.notification')!.textContent).toContain('Correct the numbers');
+      expect(page.querySelector('.notification')!.textContent).toContain('Correct the fields');
 
       for (const valid of ['0', '2', '2.', '.25', '10.125', '']) {
         await type(label, valid);
         expect(error(), valid).toBeUndefined();
+        expect(field(label).getAttribute('aria-invalid')).toBe('false');
       }
       expect(page.querySelector('.notification')).toBeNull();
       await click('Generate Report');

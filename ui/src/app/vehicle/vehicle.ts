@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { afterNextRender, Component, computed, inject, Injector, signal } from '@angular/core';
 import { applyEach, form, FormField, validate } from '@angular/forms/signals';
 import { warnBeforeLeaving } from '../leave-warning';
 import { DateField } from './date-field/date-field';
@@ -32,6 +32,7 @@ function download(file: Blob, name: string) {
 })
 export class Vehicle {
   private readonly reportPdf = inject(ReportPdf);
+  private readonly injector = inject(Injector);
 
   /** What the form held before anything was entered. */
   private readonly untouched = signal(emptyEntries());
@@ -76,7 +77,7 @@ export class Vehicle {
 
   protected readonly generating = signal(false);
   protected readonly failed = signal(false);
-  /** Whether invalid numbers stopped the last attempt to generate. */
+  /** Whether invalid fields stopped the last attempt to generate. */
   protected readonly blocked = signal(false);
 
   constructor() {
@@ -100,11 +101,17 @@ export class Vehicle {
     this.form.parts().value.update((parts) => [...parts, emptyPart()]);
   }
 
-  protected remove(rows: 'services' | 'parts', index: number) {
+  protected remove(rows: 'services' | 'parts', index: number, section: HTMLElement) {
     this.entries.update((entries) => ({
       ...entries,
       [rows]: entries[rows].filter((_, i) => i !== index),
     }));
+    // The focused button is gone: the next row's takes over, or "Add another" after the last row.
+    const moveFocus = () => {
+      const next = section.querySelectorAll<HTMLElement>('.remove button')[index];
+      (next ?? section.querySelector<HTMLElement>('.add')).focus();
+    };
+    afterNextRender({ write: moveFocus }, { injector: this.injector });
   }
 
   protected clear() {

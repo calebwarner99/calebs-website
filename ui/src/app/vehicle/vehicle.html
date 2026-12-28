@@ -64,7 +64,7 @@
     </div>
   </section>
 
-  <section class="block" aria-labelledby="services">
+  <section #servicesSection class="block" aria-labelledby="services">
     <h2 class="title is-4" id="services">Services</h2>
     @for (service of form.services; track service; let i = $index) {
       <div class="box" role="group" [attr.aria-label]="'Service ' + (i + 1)">
@@ -84,15 +84,17 @@
             />
           </div>
           <div class="column is-narrow remove">
-            <button type="button" class="button" (click)="remove('services', i)">Remove</button>
+            <button type="button" class="button" (click)="remove('services', i, servicesSection)">
+              Remove
+            </button>
           </div>
         </div>
       </div>
     }
-    <button type="button" class="button" (click)="addService()">Add another</button>
+    <button type="button" class="button add" (click)="addService()">Add another</button>
   </section>
 
-  <section class="block" aria-labelledby="parts">
+  <section #partsSection class="block" aria-labelledby="parts">
     <h2 class="title is-4" id="parts">Parts</h2>
     @for (part of form.parts; track part; let i = $index) {
       <div class="box" role="group" [attr.aria-label]="'Part ' + (i + 1)">
@@ -118,6 +120,7 @@
                     class="input"
                     inputmode="decimal"
                     [class.is-danger]="amount().invalid()"
+                    [attr.aria-invalid]="amount().invalid()"
                     [attr.aria-describedby]="amount().invalid() ? id + '-error' : null"
                     [id]="id"
                     [formField]="amount"
@@ -136,7 +139,9 @@
             <p class="line-total">{{ lineTotal(part().value()) }}</p>
           </div>
           <div class="column is-narrow remove">
-            <button type="button" class="button" (click)="remove('parts', i)">Remove</button>
+            <button type="button" class="button" (click)="remove('parts', i, partsSection)">
+              Remove
+            </button>
           </div>
         </div>
       </div>
@@ -144,7 +149,7 @@
     <p class="block">
       <strong>Total parts cost: {{ partsTotal() }}</strong>
     </p>
-    <button type="button" class="button" (click)="addPart()">Add another</button>
+    <button type="button" class="button add" (click)="addPart()">Add another</button>
   </section>
 
   <section class="block" aria-labelledby="signature">
@@ -170,7 +175,7 @@
 
   @if (blocked() && form().invalid()) {
     <p class="notification is-danger" role="alert">
-      Correct the numbers marked in red, then generate the Report again.
+      Correct the fields marked in red, then generate the Report again.
     </p>
   }
   @if (failed()) {

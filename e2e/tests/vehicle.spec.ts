@@ -133,6 +133,60 @@ test('keeps long unbroken text on the page', async ({ page }) => {
   for (const { rightEdge } of pages) expect(rightEdge).toBeLessThan(LETTER.width - 39);
 });
 
+test('keeps a section title on the same page as the start of its table', async ({ page }) => {
+  await page.goto('/vehicle');
+  const description = row(page, 'Service 1').getByLabel('Service description');
+  await row(page, 'Part 1').getByLabel('Part name/detail').fill('Sample Part');
+
+  // Somewhere in this range the Parts title reaches the foot of the first page.
+  const pagesWithTitle = new Set<number>();
+  for (let count = 32; count <= 46; count++) {
+    await description.fill(Array(count).fill('line').join('\n'));
+    const { pages } = await generate(page);
+    const title = pages.findIndex(({ lines }) => lines.includes('Parts'));
+    expect(pages[title].lines.join('\n'), `${count} lines`).toContain('Sample Part');
+    pagesWithTitle.add(title);
+  }
+  expect([...pagesWithTitle]).toEqual([0, 1]);
+});
+
+test('asks for a full date when one is partly cleared', async ({ page }) => {
+  await page.goto('/vehicle');
+  const date = page.getByLabel('Maintenance date', { exact: true });
+  const today = await date.inputValue();
+  const error = page.getByText('Enter a full date, or clear it.');
+
+  const clearOneSegment = async () => {
+    await date.click({ position: { x: 20, y: 20 } });
+    await page.keyboard.press('Backspace');
+  };
+  await clearOneSegment();
+  await expect(error).toBeVisible();
+  await expect(date).toHaveAttribute('aria-invalid', 'true');
+  await expect(date).toHaveAccessibleDescription('Enter a full date, or clear it.');
+
+  await page.getByRole('button', { name: 'Generate Report' }).click();
+  await expect(page.getByText('Correct the fields marked in red')).toBeVisible();
+  await expect(date).toBeFocused();
+
+  await date.fill('2026-01-31');
+  await expect(error).toBeHidden();
+  expect((await generate(page)).filename).toBe('2026-01-31 Maintenance Record.pdf');
+
+  await clearOneSegment();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Clear form' }).click();
+  await expect(error).toBeHidden();
+  await expect(date).toHaveValue(today);
+
+  // Clearing right after, when the entries already hold today.
+  await clearOneSegment();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Clear form' }).click();
+  await expect(error).toBeHidden();
+  await expect(date).toHaveValue(today);
+});
+
 test('stays on Vehicle Report when Back is cancelled, and can still go back later', async ({
   page,
 }) => {

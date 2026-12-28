@@ -2,7 +2,16 @@
   <label class="label" [for]="fieldId()">{{ label() }}</label>
   <div class="field has-addons">
     <div class="control is-expanded">
-      <input #date class="input" type="date" [id]="fieldId()" [formField]="field()" />
+      <input
+        #date
+        class="input"
+        type="date"
+        [class.is-danger]="field()().invalid()"
+        [attr.aria-invalid]="field()().invalid()"
+        [attr.aria-describedby]="field()().invalid() ? fieldId() + '-error' : null"
+        [id]="fieldId()"
+        [formField]="field()"
+      />
     </div>
     <div class="control">
       <button
@@ -19,4 +28,10 @@
       </button>
     </div>
   </div>
+  <!-- Every date is optional, so only a partly filled one is invalid. -->
+  @if (field()().invalid()) {
+    <p class="help is-danger" role="alert" [id]="fieldId() + '-error'">
+      Enter a full date, or clear it.
+    </p>
+  }
 </div>
