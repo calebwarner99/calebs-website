@@ -14,6 +14,14 @@ _Avoid_: app, mini-app, feature, tool, page
 The site's intro page, which welcomes visitors and explains that this is a personal project of useful tools. It is not an applet.
 _Avoid_: landing page, homepage
 
+**User**:
+A person whose private data the site keeps separate from everyone else's. Local mode has exactly one.
+_Avoid_: account, member
+
+**Sign in**:
+To prove which user you are, so that the public site can save your private data.
+_Avoid_: log in, login
+
 ## Finance Review
 
 **Finance Review**:
@@ -116,6 +124,10 @@ _Avoid_: workout app
 **Workout**:
 An ordered list of exercises done in one sitting.
 _Avoid_: routine
+
+**Built-in workout**:
+A workout that comes with the site, such as Abs. Everyone can see it and nobody can change it, but a user can copy it.
+_Avoid_: shared workout, default workout
 
 **Exercise**:
 One named, timed item in a workout, such as Plank or a rest.
