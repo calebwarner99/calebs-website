@@ -84,6 +84,24 @@ class LocalModeTests {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void rejectsACrossSiteRequestWithoutAnOriginBeforeItReachesTheEndpoint() throws Exception {
+        int before = controller.calls;
+
+        mvc.perform(get("/local-only-test").header("Sec-Fetch-Site", "cross-site"))
+                .andExpect(status().isForbidden());
+
+        assertThat(controller.calls).isEqualTo(before);
+    }
+
+    /** The UI is on another port of localhost, which browsers call the same site. */
+    @ParameterizedTest
+    @ValueSource(strings = {"same-site", "same-origin", "none"})
+    void acceptsRequestsFromThisMachinesOwnSite(String site) throws Exception {
+        mvc.perform(get("/local-only-test").header("Sec-Fetch-Site", site))
+                .andExpect(status().isOk());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"example.com", "example.com:8080", "api.calebwarner.xyz", "localhost.example.com"})
     void rejectsAnUnexpectedHostBeforeItReachesTheEndpoint(String host) throws Exception {

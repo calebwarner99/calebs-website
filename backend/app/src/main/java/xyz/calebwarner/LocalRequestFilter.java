@@ -14,7 +14,8 @@ import java.util.Collections;
 
 /**
  * Rejects requests that other websites make through the visitor's browser. CORS alone would only hide the
- * response: the request would still run. The Host check stops a site whose name was repointed at this machine.
+ * response: the request would still run. Browsers leave Origin out of some requests, such as links and images,
+ * but mark those Sec-Fetch-Site. The Host check stops a site whose name was repointed at this machine.
  */
 @Order(Ordered.HIGHEST_PRECEDENCE)
 class LocalRequestFilter extends OncePerRequestFilter {
@@ -30,7 +31,8 @@ class LocalRequestFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         boolean originAllowed = Collections.list(request.getHeaders(HttpHeaders.ORIGIN)).stream()
                 .allMatch(uiOrigin::equals);
-        if (originAllowed && LocalModeConfig.LOOPBACK_HOSTS.contains(request.getServerName())) {
+        boolean crossSite = "cross-site".equalsIgnoreCase(request.getHeader("Sec-Fetch-Site"));
+        if (originAllowed && !crossSite && LocalModeConfig.LOOPBACK_HOSTS.contains(request.getServerName())) {
             chain.doFilter(request, response);
         } else {
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);

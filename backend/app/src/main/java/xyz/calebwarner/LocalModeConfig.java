@@ -6,6 +6,7 @@ import org.springframework.boot.web.server.ConfigurableWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import xyz.calebwarner.user.Users;
 
 import java.net.InetAddress;
@@ -20,8 +21,8 @@ class LocalModeConfig {
 
     /** Static, so that it exists before the DataSource it checks. */
     @Bean
-    static LocalDatabaseCheck localDatabaseCheck() {
-        return new LocalDatabaseCheck();
+    static LocalDatabaseCheck localDatabaseCheck(Environment environment) {
+        return new LocalDatabaseCheck(environment);
     }
 
     @Bean
