@@ -42,16 +42,13 @@ jobs:
       - run: npm ci
       # also covers scripts/ and e2e/, which have no Prettier of their own
       - run: npx prettier --config .prettierrc --check . ../scripts "../e2e/*.{ts,json}" ../e2e/tests
+      - run: node --test ".claude/hooks/*.test.mjs"
+        working-directory: .
       - run: npx ng build
       - run: npx ng test --watch=false
 
   e2e:
     runs-on: ubuntu-latest
-    env:
-      # Throwaway values: the database lives only as long as this job.
-      POSTGRES_DB: e2e
-      POSTGRES_USER: e2e
-      POSTGRES_PASSWORD: e2e
     defaults:
       run:
         working-directory: e2e
