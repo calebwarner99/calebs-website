@@ -29,7 +29,7 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 - Sonar: `node scripts/sonar.mjs` (needs `SONAR_TOKEN` in `.env`: see `README.md`)
 - All local checks: `node scripts/local-checks.mjs`
 - Image: `docker build -f backend/app/Dockerfile backend/`
-- Test DB: `docker compose -f docker-compose.test.yml up -d --wait`
+- Test DB: `docker compose -p calebs-website-test -f docker-compose.test.yml up -d --wait`
 - Hook tests: `node --test ".claude/hooks/*.test.mjs"`
 
 ## Personal database

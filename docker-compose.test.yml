@@ -1,6 +1,7 @@
 # The disposable test database, for `dev.cmd test`, the E2E tests and AI agents. Its data is fake and is
 # lost when the container stops. A project of its own, so that no command here can reach the personal
-# database in docker-compose.yml.
+# database in docker-compose.yml. COMPOSE_PROJECT_NAME would win over the name, so pass
+# `-p calebs-website-test` too.
 name: calebs-website-test
 
 services:

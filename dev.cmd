@@ -32,7 +32,8 @@ set APP_LOCAL_UI_ORIGIN=http://localhost:4201
 set SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5433/test
 set SPRING_DATASOURCE_USERNAME=test
 set SPRING_DATASOURCE_PASSWORD=test
-set COMPOSE=docker compose -f docker-compose.test.yml up -d --wait --force-recreate
+rem -p, because COMPOSE_PROJECT_NAME would win over the name in the file and could replace the personal container.
+set COMPOSE=docker compose -p calebs-website-test -f docker-compose.test.yml up -d --wait --force-recreate
 set TITLE=test backend
 set UI=--configuration e2e --port 4201
 if not defined CLAUDECODE set UI=%UI% --open

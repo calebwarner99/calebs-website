@@ -21,8 +21,8 @@ export default defineConfig({
     {
       // The database comes first: the backend does not start without it. Recreated, so that it is empty.
       command:
-        'docker compose -f ../docker-compose.test.yml up -d --wait --force-recreate && ' +
-        'mvn -B -q install -DskipTests && mvn -B -pl app spring-boot:run',
+        'docker compose -p calebs-website-test -f ../docker-compose.test.yml up -d --wait ' +
+        '--force-recreate && mvn -B -q install -DskipTests && mvn -B -pl app spring-boot:run',
       cwd: '../backend',
       // Real environment variables win over .env, which points at the personal database.
       env: {

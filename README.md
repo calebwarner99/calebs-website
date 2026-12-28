@@ -86,7 +86,7 @@ On Windows, from the repo root:
 | Used by | You | You, the E2E tests and AI agents |
 
 Both run the Site in local mode, open the UI and start Docker Desktop if needed. They can run at the same time, but `dev.cmd test` and the E2E tests share ports, so run one of those at a time.
-The backend opens in its own window; press Ctrl+C in each window to stop. Then stop the database with `docker compose stop postgres` or `docker compose -f docker-compose.test.yml down`.
+The backend opens in its own window; press Ctrl+C in each window to stop. Then stop the database with `docker compose stop postgres` or `docker compose -p calebs-website-test -f docker-compose.test.yml down`.
 
 ### Local mode
 
@@ -97,7 +97,7 @@ Local mode is for saving private data on your own machine, with no sign-in ([why
 | Local-only endpoints (`@LocalOnly`) | 404 | Work |
 | User | None created | One, created at startup |
 | Backend listens on | Every network address | This machine only |
-| Requests from another origin | Run, but browsers hide the response | Rejected (403) |
+| Requests from another website, including links and images | Run, but browsers hide the response | Rejected (403) |
 | Requests with a `Host` other than this machine | Accepted | Rejected (403) |
 | Database on another machine | Accepted | Backend refuses to start |
 
