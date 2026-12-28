@@ -211,7 +211,7 @@ describe('Vehicle Report', () => {
       await open();
       const error = () => field(label).closest('.field')!.querySelector('.help')?.textContent;
 
-      for (const invalid of ['-1', 'two', '1,5', '1.2.3', '.', '1e3', 'NaN']) {
+      for (const invalid of ['-1', 'two', '1,5', '1.2.3', '.', '1e3', 'NaN', '$5', '1 2']) {
         await type(label, invalid);
         expect(error(), invalid).toContain('Enter a number of zero or more');
         expect(field(label).getAttribute('aria-invalid')).toBe('true');
@@ -223,7 +223,7 @@ describe('Vehicle Report', () => {
       expect(document.activeElement).toBe(field(label));
       expect(page.querySelector('.notification')!.textContent).toContain('Correct the fields');
 
-      for (const valid of ['0', '2', '2.', '.25', '10.125', '']) {
+      for (const valid of ['0', '2', '5.', '.5', ' 5 ', '10.125', '']) {
         await type(label, valid);
         expect(error(), valid).toBeUndefined();
         expect(field(label).getAttribute('aria-invalid')).toBe('false');

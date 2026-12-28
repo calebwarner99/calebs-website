@@ -4,7 +4,7 @@ import { Part } from './report-entries';
 
 /** Whether the text is a number of zero or more, or blank, which counts as zero. */
 export function isAmount(text: string): boolean {
-  return /^(\d+\.?\d*|\.\d+)?$/.test(text.trim());
+  return /^(\d+(\.\d*)?|\.\d+)?$/.test(text.trim());
 }
 
 function parse(amount: string) {
