@@ -1,7 +1,7 @@
-import { NgTemplateOutlet } from '@angular/common';
 import { httpResource } from '@angular/common/http';
 import { Component, computed, linkedSignal, viewChild } from '@angular/core';
 import { environment } from '../../environments/environment';
+import { LoadStatus } from '../load-status/load-status';
 import { Exercise, WorkoutRun } from './workout-run/workout-run';
 
 interface WorkoutSummary {
@@ -16,7 +16,7 @@ interface WorkoutDetail extends WorkoutSummary {
 const WORKOUTS_URL = `${environment.apiBaseUrl}/workout/workouts`;
 
 @Component({
-  imports: [NgTemplateOutlet, WorkoutRun],
+  imports: [LoadStatus, WorkoutRun],
   selector: 'app-workout',
   styleUrl: './workout.scss',
   templateUrl: './workout.html',

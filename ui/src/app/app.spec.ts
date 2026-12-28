@@ -1,14 +1,37 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
+import { environment } from '../environments/environment';
 import { App } from './app';
 import { routes } from './app.routes';
 
 describe('App', () => {
+  const fetch = vi.fn<typeof globalThis.fetch>();
+
   beforeEach(async () => {
+    // Workout Timer's requests come through here too, and expect a list.
+    fetch.mockReset().mockImplementation(async () => new Response('[]'));
+    vi.stubGlobal('fetch', fetch);
     await TestBed.configureTestingModule({
       imports: [App],
       providers: [provideRouter(routes)],
     }).compileComponents();
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('should wake the backend once per visit, whichever page is opened', async () => {
+    const { fixture } = await renderAt('/punsite');
+    await TestBed.inject(Router).navigateByUrl('/');
+    await fixture.whenStable();
+
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch.mock.calls[0][0]).toBe(`${environment.apiBaseUrl}/actuator/health`);
+  });
+
+  it('should render when the backend cannot be reached', async () => {
+    fetch.mockRejectedValue(new TypeError('Failed to fetch'));
+    const { page } = await renderAt('/');
+    expect(page.querySelector('main h1')).not.toBeNull();
   });
 
   it('should render navbar links for Home and each applet', async () => {
