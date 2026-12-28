@@ -199,6 +199,7 @@ Set these environment variables from the Neon connection details (use the direct
 
 The app listens on `PORT` (default 8080) and fails to start without a database.
 A free instance sleeps after 15 minutes without traffic, so the next request is slow.
+The UI calls `/actuator/health` on every visit to wake it early, and retries reads while it starts.
 
 **UI (Cloudflare Workers).** Root directory `ui`, build command `npx ng build`, deploy command `npx wrangler deploy`, preview builds off.
 `ui/wrangler.jsonc` sets the output directory and handles deep links.
