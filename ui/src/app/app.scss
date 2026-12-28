@@ -1,3 +1,14 @@
+.navbar {
+  --bulma-navbar-height: 4rem;
+  --bulma-navbar-item-img-max-height: 2.75rem;
+}
+
+.site-logo {
+  height: 2.75rem;
+  margin-right: 1rem;
+  width: auto;
+}
+
 .navbar-item.is-active {
   background-color: var(--bulma-primary);
   color: var(--bulma-primary-invert);
