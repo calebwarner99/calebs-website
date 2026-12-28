@@ -57,7 +57,7 @@ describe('App', () => {
   it('should show the Site name, as shown on Home, linking to Home', async () => {
     const { page } = await renderAt('/');
     const brand = page.querySelector('nav .navbar-brand a')!;
-    const siteName = brand.textContent!.trim();
+    const siteName = brand.querySelector('img')!.alt;
     expect(brand.getAttribute('href')).toBe('/');
     expect(siteName).not.toBe('');
     expect(page.querySelector('main h1')!.textContent).toContain(siteName);

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 256 256">
+  <defs>
+    <path id="cw" d="M20 66Q20 36 50 36H74Q104 36 104 66V102H74V72Q74 64 66 64H58Q50 64 50 72V184Q50 192 58 192H66Q74 192 74 184V154H104V190Q104 220 74 220H50Q20 220 20 190ZM114 36H143L152 140L164 36H188L200 140L209 36H238L219 220H188L176 130L164 220H133Z"/>
+  </defs>
+  <g stroke-linejoin="round">
+    <path fill="#003a3e" d="M60 100H124V160H60Z"/>
+    <use xlink:href="#cw" fill="#003a3e" stroke="#003a3e" stroke-width="36"/>
+    <use xlink:href="#cw" fill="#1b8590" stroke="#1b8590" stroke-width="10"/>
+    <use xlink:href="#cw" fill="#70d9e0"/>
+  </g>
+</svg>
