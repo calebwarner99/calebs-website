@@ -12,6 +12,7 @@ if (existsSync(new URL('.env', root))) process.loadEnvFile(new URL('.env', root)
 // `npx --no` fails on a missing package instead of downloading it.
 // `minutes` only catches a hang, so it is far above a normal run: 5 unless set.
 const checks = [
+  { name: 'hooks', directory: '.', command: 'node --test ".claude/hooks/*.test.mjs"' },
   // Fails when package-lock.json is out of step with package.json. Installs nothing.
   { name: 'lockfile-ui', directory: 'ui', command: 'npm ci --dry-run --ignore-scripts' },
   { name: 'lockfile-e2e', directory: 'e2e', command: 'npm ci --dry-run --ignore-scripts' },
