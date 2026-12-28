@@ -1,0 +1,152 @@
+import { readFile } from 'node:fs/promises';
+import { expect, Page, test } from '@playwright/test';
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+
+const LETTER = { width: 612, height: 792 };
+
+/** Generates the Report and reads it back as an Owner's PDF viewer would. */
+async function generate(page: Page) {
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Generate Report' }).click();
+  const download = await downloading;
+  const pdf = await getDocument({
+    data: new Uint8Array(await readFile(await download.path())),
+    // Font names, for one.
+    fontExtraProperties: true,
+  }).promise;
+  const pages = [];
+  for (let number = 1; number <= pdf.numPages; number++) {
+    const pdfPage = await pdf.getPage(number);
+    const { width, height } = pdfPage.getViewport({ scale: 1 });
+    // Loads the fonts, so that their names can be read.
+    await pdfPage.getOperatorList();
+    const items = (await pdfPage.getTextContent()).items.filter((item) => 'str' in item);
+    pages.push({
+      size: { width, height },
+      rightEdge: Math.max(...items.map((item) => item.transform[4] + item.width)),
+      lines: items
+        .map(({ str, hasEOL }) => str + (hasEOL ? '\n' : ''))
+        .join('')
+        .split('\n'),
+      fontOf: (text: string): string => {
+        const { fontName } = items.find(({ str }) => str.includes(text))!;
+        return pdfPage.commonObjs.get(fontName).name;
+      },
+    });
+  }
+  return { filename: download.suggestedFilename(), pages };
+}
+
+const row = (page: Page, name: string) => page.getByRole('group', { name });
+
+test('downloads the Report, keeping everything on the device', async ({ page }) => {
+  await page.goto('/vehicle');
+  await page.waitForLoadState('networkidle');
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    // Files of the Site: the PDF libraries and fonts.
+    expect(request.method()).toBe('GET');
+    if (!request.url().startsWith('blob:')) {
+      expect(new URL(request.url()).origin).toBe(new URL(page.url()).origin);
+    }
+    requests.push(request.url());
+  });
+
+  await page.getByLabel('Maintenance date', { exact: true }).fill('2026-01-31');
+  await page.getByLabel('Odometer').fill('12345');
+  await page.getByLabel('Name', { exact: true }).fill('Sample Owner');
+  await page.getByLabel('Address line 1').fill('1 Example Street');
+  await page.getByLabel('Make').fill('Sample Make');
+  await page.getByLabel('VIN').fill('SAMPLEVIN');
+  await row(page, 'Service 1').getByLabel('Service description').fill('Oil change\nand filter');
+  await row(page, 'Part 1').getByLabel('Part name/detail').fill('Oil');
+  await row(page, 'Part 1').getByLabel('Quantity').fill('1.5');
+  await row(page, 'Part 1').getByLabel('Unit cost ($)').fill('10.01');
+  await page.locator('section', { hasText: 'Total parts cost' }).getByText('Add another').click();
+  await row(page, 'Part 2').getByLabel('Notes').fill('No charge');
+  await page.getByLabel('Signature text').fill('Sample Signature');
+  await page.getByLabel('Signature date', { exact: true }).fill('2026-02-01');
+  expect(requests.filter((url) => url.includes('pdfmake'))).toEqual([]);
+
+  const { filename, pages } = await generate(page);
+
+  expect(filename).toBe('2026-01-31 Maintenance Record.pdf');
+  expect(pages).toHaveLength(1);
+  expect(pages[0].size).toEqual(LETTER);
+  const lines = pages[0].lines.filter((line) => line.trim());
+  expect(lines).toEqual([
+    'Vehicle Maintenance Report',
+    'Sample Owner',
+    '1 Example Street',
+    '01/31/2026',
+    'Sample Make',
+    'Odometer: 12345',
+    'License plate:',
+    'VIN: SAMPLEVIN',
+    'Services',
+    'Service description Notes',
+    'Oil change',
+    'and filter',
+    'Parts',
+    'Part name/detail Notes Quantity Unit cost Line total',
+    'Oil 1.5 $10.01 $15.02',
+    'No charge $0.00',
+    'Total parts cost $15.02',
+    'I, Sample Owner, attest that I performed the above maintenance on the date listed.',
+    'Signature: Sample Signature Date: 02/01/2026',
+  ]);
+  expect(pages[0].fontOf('Sample Signature')).toContain('DancingScript');
+
+  expect(requests.filter((url) => url.includes('pdfmake'))).not.toEqual([]);
+  expect(requests.filter((url) => /sample|12345|example/i.test(url))).toEqual([]);
+  expect(await page.context().storageState()).toEqual({
+    cookies: [],
+    origins: [],
+  });
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+});
+
+test('leaves out what is empty and prints a line for a blank name', async ({ page }) => {
+  await page.goto('/vehicle');
+  await page.getByLabel('Maintenance date', { exact: true }).fill('2026-01-31');
+  await page.getByLabel('Signature date', { exact: true }).fill('');
+
+  const { pages } = await generate(page);
+
+  const text = pages[0].lines.join('\n');
+  expect(text).toContain('I, ______________________________, attest that I performed');
+  expect(text).not.toMatch(/Services|Parts|Total/);
+});
+
+test('keeps long unbroken text on the page', async ({ page }) => {
+  await page.goto('/vehicle');
+  const long = 'x'.repeat(200);
+  await page.getByLabel('Name', { exact: true }).fill(long);
+  await page.getByLabel('VIN').fill(long);
+  await row(page, 'Service 1').getByLabel('Service description').fill(long);
+  await row(page, 'Part 1').getByLabel('Notes').fill(long);
+  await row(page, 'Part 1').getByLabel('Quantity').fill('9'.repeat(40));
+  await page.getByLabel('Signature text').fill(long);
+
+  const { pages } = await generate(page);
+
+  for (const { rightEdge } of pages) expect(rightEdge).toBeLessThan(LETTER.width - 39);
+});
+
+test('stays on Vehicle Report when Back is cancelled, and can still go back later', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('navigation').getByRole('link', { name: 'Punsite' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Vehicle Report' }).click();
+  await page.getByLabel('Odometer').fill('12345');
+
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await page.goBack();
+  await expect(page).toHaveURL('/vehicle');
+  await expect(page.getByLabel('Odometer')).toHaveValue('12345');
+
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.goBack();
+  await expect(page).toHaveURL('/punsite');
+});

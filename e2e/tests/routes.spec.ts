@@ -4,7 +4,7 @@ const HOME_HEADING = "Welcome to Caleb's Website";
 
 const APPLETS = [
   { name: 'Finance Review', path: '/finance', shows: 'finance works!' },
-  { name: 'Vehicle Report', path: '/vehicle', shows: 'vehicle works!' },
+  { name: 'Vehicle Report', path: '/vehicle', shows: 'Maintenance date' },
   { name: 'Punsite', path: '/punsite', shows: 'punsite works!' },
   // With one Workout its Start screen shows; with several, the list of them does.
   { name: 'Workout Timer', path: '/workout', shows: /Start Workout|Workouts/ },

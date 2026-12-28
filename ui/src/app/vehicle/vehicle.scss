@@ -1,0 +1,19 @@
+@font-face {
+  font-family: 'Dancing Script';
+  src: url('/fonts/dancing-script/DancingScript.ttf') format('truetype');
+}
+
+.signature {
+  height: 2.5rem;
+  padding-block: 0;
+  font-family: 'Dancing Script', cursive;
+  font-size: 1.5rem;
+}
+
+.line-total {
+  line-height: 2.5rem;
+}
+
+.remove {
+  align-self: flex-end;
+}
