@@ -73,23 +73,57 @@ cp .env.example .env   # repo root; fill in values
 
 ## Run
 
-On Windows, `.\dev.cmd` from the repo root starts everything below and opens the UI. It starts Docker Desktop if needed.
-The backend opens in its own window; press Ctrl+C in each window to stop,
-then `docker compose stop` for the database.
+On Windows, from the repo root:
 
-To start the parts by hand:
+| | `.\dev.cmd` | `.\dev.cmd test` |
+|---|---|---|
+| Database | Personal: your real data | Test: fake data |
+| Defined in | `docker-compose.yml`, login from `.env` | `docker-compose.test.yml`, fixed login, needs no `.env` |
+| Database port | 5432 | 5433 |
+| Data | Kept in a Docker volume | In memory. Every start is an empty database |
+| UI | http://localhost:4200 | http://localhost:4201 |
+| Backend | http://localhost:8080 | http://localhost:8081 |
+| Used by | You | You, the E2E tests and AI agents |
+
+Both run the Site in local mode, open the UI and start Docker Desktop if needed. They can run at the same time, but `dev.cmd test` and the E2E tests share ports, so run one of those at a time.
+The backend opens in its own window; press Ctrl+C in each window to stop. Then stop the database with `docker compose stop postgres` or `docker compose -f docker-compose.test.yml down`.
+
+### Local mode
+
+Local mode is for saving private data on your own machine, with no sign-in ([why](docs/adr/0002-local-mode-for-private-data.md)). It is off unless `APP_LOCAL_MODE` is `true`, which `dev.cmd` sets. Never set it on the public Site.
+
+| | Off (public Site) | On |
+|---|---|---|
+| Local-only endpoints (`@LocalOnly`) | 404 | Work |
+| User | None created | One, created at startup |
+| Backend listens on | Every network address | This machine only |
+| Requests from another origin | Run, but browsers hide the response | Rejected (403) |
+| Requests with a `Host` other than this machine | Accepted | Rejected (403) |
+| Database on another machine | Accepted | Backend refuses to start |
+
+The UI does not ask the backend which mode it is in: `savingAvailable` in `ui/src/environments/` is on for development and E2E, and off for production.
+
+### Keeping AI agents out of the personal database
+
+Claude Code is told in `CLAUDE.md` to use only the test database. Two safeguards back that up: `dev.cmd` without `test` stops when `CLAUDECODE` is set, and a hook (`.claude/hooks/personal-data-guard.mjs`, needs Node) blocks commands and tool calls aimed at the personal database, its ports (5432, 8080, 4200) or the folder in `BACKUP_DIR`. They prevent accidents. They are not a lock: a script that connects by itself gets past them.
+
+### By hand
+
+This is what `dev.cmd` does, on the personal database:
 
 ```sh
-docker compose up -d                  # local Postgres; the backend reads .env itself
+docker compose up -d --wait postgres  # the backend reads .env itself
 
 cd backend
 mvn -B install -DskipTests            # needed so app can resolve sibling modules
-mvn -pl app spring-boot:run           # http://localhost:8080/actuator/health
+APP_LOCAL_MODE=true mvn -pl app spring-boot:run   # http://localhost:8080/actuator/health
 
 # second terminal, from repo root
 cd ui
 npm start                             # http://localhost:4200
 ```
+
+For the test database, start `docker-compose.test.yml` instead and give the backend the settings listed in `dev.cmd`.
 
 Rerun `mvn -B install -DskipTests` after changing `api`, `core` or `infra`.
 
@@ -97,7 +131,9 @@ The backend needs PostgreSQL to start. Flyway creates and seeds the tables on st
 
 | Env var | Meaning |
 |---|---|
-| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Database name and login (required) |
+| `APP_LOCAL_MODE` | `true` turns on local mode. Default `false` |
+| `APP_LOCAL_UI_ORIGIN` | The one origin allowed in local mode. Default `http://localhost:4200` |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Personal database name and login (required without the last row) |
 | `POSTGRES_HOST`, `POSTGRES_PORT` | Default `localhost` and `5432` |
 | `SPRING_DATASOURCE_URL`, `_USERNAME`, `_PASSWORD` | Override the above, e.g. for a hosted database that needs URL options |
 
@@ -153,9 +189,9 @@ node scripts/sonar.mjs
 docker compose stop sonarqube            # when done; idle, it holds a few GB of memory
 ```
 
-It needs the UI's packages installed. Note that `docker compose down -v` would also delete the local database.
+It needs the UI's packages installed. Note that `docker compose down -v` would also delete the personal database.
 
-End-to-end tests run in Chromium against the database and their own backend (`:8081`) and UI dev server (`:4201`), so dev servers on `:8080` and `:4200` can stay up and are never what gets tested. They need the root `.env` and Docker. In `e2e/`:
+End-to-end tests run in Chromium against the test database, which they empty first, and their own backend (`:8081`) and UI dev server (`:4201`). The personal database and the Site running on it can stay up and are never what gets tested. They need Docker, and `dev.cmd test` must not be running. In `e2e/`:
 
 ```sh
 npm ci
@@ -166,7 +202,7 @@ npx playwright test
 
 A failed run keeps a report: `npx playwright show-report`.
 
-The `browser-reviewer` agent (`.claude/agents/`) tries a change in a headless browser through Playwright MCP and reports console errors, network errors and broken behavior without editing. With the app running, ask Claude Code to use it, or from the repo root:
+The `browser-reviewer` agent (`.claude/agents/`) tries a change in a headless browser through Playwright MCP and reports console errors, network errors and broken behavior without editing. With `dev.cmd test` running, ask Claude Code to use it, or from the repo root:
 
 ```sh
 claude --agent browser-reviewer -p "Review the current change" --allowedTools "mcp__playwright__*" "Bash(git *)" "Bash(curl *)"
@@ -176,7 +212,7 @@ Install its browser first, and again after updating the version in the agent fil
 
 ### Local checks
 
-`node scripts/local-checks.mjs` runs the lockfile checks, formatting check, E2E type check, UI build, tests, mutation tests, E2E tests, Docker image build and Sonar, and ends in PASS or FAIL. It needs what each of those needs, above and below. A check that hangs is stopped and fails. In Claude Code, `/local-checks` runs the script and the browser review, as the change needs. A hook (`.claude/settings.json`, needs Node) stops the first `gh pr create` for each commit as a reminder; running it again goes through.
+`node scripts/local-checks.mjs` runs the hook tests, lockfile checks, formatting check, E2E type check, UI build, tests, mutation tests, E2E tests, Docker image build and Sonar, and ends in PASS or FAIL. It needs what each of those needs, above and below. A check that hangs is stopped and fails. In Claude Code, `/local-checks` runs the script and the browser review, as the change needs. A hook (`.claude/settings.json`, needs Node) stops the first `gh pr create` for each commit as a reminder; running it again goes through.
 
 ## Deploy
 
@@ -197,7 +233,7 @@ Set these environment variables from the Neon connection details (use the direct
 - `SPRING_DATASOURCE_USERNAME`
 - `SPRING_DATASOURCE_PASSWORD`
 
-The app listens on `PORT` (default 8080) and fails to start without a database.
+Leave `APP_LOCAL_MODE` unset. The backend listens on `PORT` (default 8080) and fails to start without a database.
 A free instance sleeps after 15 minutes without traffic, so the next request is slow.
 The UI calls `/actuator/health` on every visit to wake it early, and retries reads while it starts.
 
