@@ -30,6 +30,7 @@ class LocalModeOffTests {
     void localOnlyEndpointDoesNotExist() throws Exception {
         mvc.perform(get("/local-only-test")).andExpect(status().isNotFound());
         mvc.perform(post("/local-only-test")).andExpect(status().isNotFound());
+        mvc.perform(post("/backups")).andExpect(status().isNotFound());
     }
 
     @Test
