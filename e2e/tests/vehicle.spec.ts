@@ -126,16 +126,45 @@ test('downloads the Report, keeping everything on the device', async ({ page }) 
   expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
 });
 
+test('adds taxes to the Parts cost', async ({ page }) => {
+  await page.goto('/vehicle');
+  await row(page, 'Part 1').getByLabel('Part name/detail').fill('Oil');
+  await row(page, 'Part 1').getByLabel('Quantity').fill('2');
+  await row(page, 'Part 1').getByLabel('Unit cost ($)').fill('50');
+  await page.getByRole('button', { name: 'Add taxes' }).click();
+  const rate = page.getByLabel('Tax rate (%)');
+  await expect(rate).toBeFocused();
+  await rate.fill('8.875');
+
+  const totals = async () => {
+    const { lines } = (await generate(page)).pages[0];
+    const printed = lines.filter((line) => line.trim());
+    const statement = printed.findIndex((line) => line.startsWith('I, '));
+    return printed.slice(printed.indexOf('Oil 2 $50.00 $100.00') + 1, statement);
+  };
+  expect(await totals()).toEqual(['Subtotal $100.00', 'Tax (8.875%) $8.88', 'Total $108.88']);
+
+  await rate.fill('');
+  expect(await totals()).toEqual(['Subtotal $100.00', 'Tax (0%) $0.00', 'Total $100.00']);
+
+  await row(page, 'Taxes').getByRole('button', { name: 'Remove' }).click();
+  await expect(page.getByRole('button', { name: 'Add taxes' })).toBeFocused();
+  expect(await totals()).toEqual(['Total parts cost $100.00']);
+});
+
 test('leaves out what is empty and prints a line for a blank name', async ({ page }) => {
   await page.goto('/vehicle');
   await page.getByLabel('Maintenance date', { exact: true }).fill('2026-01-31');
   await page.getByLabel('Signature date', { exact: true }).fill('');
+  // Without Parts there is nothing to tax.
+  await page.getByRole('button', { name: 'Add taxes' }).click();
+  await page.getByLabel('Tax rate (%)').fill('5');
 
   const { pages } = await generate(page);
 
   const text = pages[0].lines.join('\n');
   expect(text).toContain('I, ______________________________, attest that I performed');
-  expect(text).not.toMatch(/Services|Parts|Total/);
+  expect(text).not.toMatch(/Services|Parts|Total|Tax/);
 });
 
 test('keeps long unbroken text on the page', async ({ page }) => {
@@ -146,6 +175,8 @@ test('keeps long unbroken text on the page', async ({ page }) => {
   await row(page, 'Service 1').getByLabel('Service description').fill(long);
   await row(page, 'Part 1').getByLabel('Notes').fill(long);
   await row(page, 'Part 1').getByLabel('Quantity').fill('9'.repeat(40));
+  await page.getByRole('button', { name: 'Add taxes' }).click();
+  await page.getByLabel('Tax rate (%)').fill('9'.repeat(200));
   await page.getByLabel('Signature text').fill(long);
 
   const { pages } = await generate(page);
@@ -227,11 +258,13 @@ test('keeps Remove level with the inputs of its row', async ({ page }) => {
   await page.goto('/vehicle');
   const service = row(page, 'Service 1');
   const part = row(page, 'Part 1');
+  await page.getByRole('button', { name: 'Add taxes' }).click();
   const top = async (locator: Locator) => (await locator.boundingBox())!.y;
   const expectLevel = async () => {
     for (const [group, label] of [
       [service, 'Service description'],
       [part, 'Quantity'],
+      [row(page, 'Taxes'), 'Tax rate (%)'],
     ] as const) {
       const input = await top(group.getByLabel(label));
       expect(await top(group.getByRole('button', { name: 'Remove' }))).toBeCloseTo(input, 0);
@@ -242,6 +275,7 @@ test('keeps Remove level with the inputs of its row', async ({ page }) => {
   await service.getByLabel('Service description').fill('one\ntwo\nthree');
   await part.getByLabel('Notes').fill('one\ntwo\nthree');
   await part.getByLabel('Quantity').fill('-1');
+  await page.getByLabel('Tax rate (%)').fill('-1');
   await expect(part.getByRole('alert')).toBeVisible();
   await expectLevel();
 });

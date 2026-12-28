@@ -17,7 +17,8 @@
 }
 
 // Level with the inputs beside it, which have a label above: its line height plus its margin.
-.remove {
+.remove,
+.remove-taxes {
   @include mixins.tablet {
     margin-top: 2rem;
   }

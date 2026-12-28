@@ -1,4 +1,4 @@
-import { Part } from './report-entries';
+import { Part, Taxes } from './report-entries';
 
 // Numbers stay decimal text and whole cents throughout: floating point would round 1.005 down.
 
@@ -12,19 +12,56 @@ function parse(amount: string) {
   return { whole: BigInt(whole), fraction, digits: BigInt(whole + fraction) };
 }
 
-/** Quantity times unit cost in cents, with half a cent rounded up. */
-export function lineTotal({ quantity, unitCost }: Part): bigint {
+function divideHalfUp(dividend: bigint, divisor: bigint): bigint {
+  return (dividend * 2n + divisor) / (divisor * 2n);
+}
+
+/** Quantity times unit cost in cents, or undefined while either is invalid. */
+export function lineTotal({ quantity, unitCost }: Part): bigint | undefined {
+  if (!isAmount(quantity) || !isAmount(unitCost)) return undefined;
   const count = parse(quantity);
   const cost = parse(unitCost);
   const scale = 10n ** BigInt(count.fraction.length + cost.fraction.length);
-  return (count.digits * cost.digits * 200n + scale) / (scale * 2n);
+  return divideHalfUp(count.digits * cost.digits * 100n, scale);
 }
 
-export function partsTotal(parts: Part[]): bigint {
-  return parts.reduce((total, part) => total + lineTotal(part), 0n);
+export interface Total {
+  label: string;
+  /** Undefined while a number it depends on is invalid. */
+  cents: bigint | undefined;
 }
 
-export function formatCents(cents: bigint): string {
+/** The lines below the Parts, which are the same in the form and the Report. */
+export function partsTotals(parts: Part[], { added, rate }: Taxes): Total[] {
+  const subtotal = parts.map(lineTotal).reduce(add, 0n);
+  if (!added) return [{ label: 'Total parts cost', cents: subtotal }];
+
+  const validRate = isAmount(rate);
+  const tax = validRate && subtotal !== undefined ? taxOn(subtotal, rate) : undefined;
+  return [
+    { label: 'Subtotal', cents: subtotal },
+    { label: validRate ? `Tax (${formatRate(rate)})` : 'Tax', cents: tax },
+    { label: 'Total', cents: add(subtotal, tax) },
+  ];
+}
+
+function add(a: bigint | undefined, b: bigint | undefined): bigint | undefined {
+  return a === undefined || b === undefined ? undefined : a + b;
+}
+
+function taxOn(cents: bigint, rate: string): bigint {
+  const { fraction, digits } = parse(rate);
+  return divideHalfUp(cents * digits, 100n * 10n ** BigInt(fraction.length));
+}
+
+/** A blank rate shows as the zero it counts as. */
+function formatRate(rate: string): string {
+  const { whole, fraction } = parse(rate);
+  return `${whole}${fraction && '.'}${fraction}%`;
+}
+
+export function formatCents(cents: bigint | undefined): string {
+  if (cents === undefined) return '—';
   return formatDollars(cents / 100n, String(cents % 100n).padStart(2, '0'));
 }
 

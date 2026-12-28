@@ -234,6 +234,127 @@ describe('Vehicle Report', () => {
     },
   );
 
+  describe('taxes', () => {
+    const totals = () =>
+      [...section('Parts').querySelectorAll('.totals p')].map((line) => line.textContent!.trim());
+    const taxes = () => section('Parts').querySelector<HTMLElement>('[aria-label="Taxes"]');
+
+    it('adds an empty rate, and removes it again', async () => {
+      await open();
+      await fillPart(0, '2', '10');
+      expect(taxes()).toBeNull();
+      expect(totals()).toEqual(['Total parts cost: $20.00']);
+
+      await click('Add taxes');
+      const rate = field('Tax rate (%)', taxes()!);
+      expect(rate.value).toBe('');
+      expect(document.activeElement).toBe(rate);
+      expect(section('Parts').textContent).not.toContain('Add taxes');
+      expect(totals()).toEqual(['Subtotal: $20.00', 'Tax (0%): $0.00', 'Total: $20.00']);
+
+      await type('Tax rate (%)', '10');
+      expect(totals()).toEqual(['Subtotal: $20.00', 'Tax (10%): $2.00', 'Total: $22.00']);
+      await click('Generate Report');
+      expect(createPdf.mock.lastCall![0].taxes).toEqual({ added: true, rate: '10' });
+
+      await click('Remove', taxes()!);
+      expect(taxes()).toBeNull();
+      expect(totals()).toEqual(['Total parts cost: $20.00']);
+      expect(document.activeElement!.textContent!.trim()).toBe('Add taxes');
+      await click('Generate Report');
+      expect(createPdf.mock.lastCall![0].taxes).toEqual({ added: false, rate: '' });
+
+      await click('Add taxes');
+      expect(field('Tax rate (%)').value).toBe('');
+    });
+
+    it.each([
+      ['8.875', '100', 'Tax (8.875%): $8.88', 'Total: $108.88'],
+      ['8.875', '99.99', 'Tax (8.875%): $8.87', 'Total: $108.86'],
+      // Floating point makes this 1.00499…, which would round down.
+      ['1.005', '100', 'Tax (1.005%): $1.01', 'Total: $101.01'],
+      [' .5 ', '1000', 'Tax (0.5%): $5.00', 'Total: $1,005.00'],
+      ['7.', '1', 'Tax (7%): $0.07', 'Total: $1.07'],
+      ['0', '1', 'Tax (0%): $0.00', 'Total: $1.00'],
+    ])('rounds tax at %s%% on $%s to the cent', async (rate, cost, tax, total) => {
+      await open();
+      await fillPart(0, '1', cost);
+      await click('Add taxes');
+      await type('Tax rate (%)', rate);
+      expect(totals().slice(1)).toEqual([tax, total]);
+    });
+
+    it('taxes the subtotal of all Parts, not each one', async () => {
+      await open();
+      await fillPart(0, '1', '0.05');
+      await click('Add another', section('Parts'));
+      await fillPart(1, '1', '0.05');
+      await click('Add taxes');
+      await type('Tax rate (%)', '10');
+      expect(totals()).toEqual(['Subtotal: $0.10', 'Tax (10%): $0.01', 'Total: $0.11']);
+    });
+
+    it('shows an error for an invalid rate and does not generate', async () => {
+      await open();
+      await fillPart(0, '1', '5');
+      await click('Add taxes');
+      for (const invalid of ['-1', 'two', '8,5', '8%']) {
+        await type('Tax rate (%)', invalid);
+        const rate = field('Tax rate (%)');
+        expect(rate.getAttribute('aria-invalid')).toBe('true');
+        const error = page.querySelector(`[id="${rate.getAttribute('aria-describedby')}"]`)!;
+        expect(error.textContent, invalid).toContain('Enter a number of zero or more');
+      }
+      expect(totals()).toEqual(['Subtotal: $5.00', 'Tax: —', 'Total: —']);
+
+      await click('Generate Report');
+      expect(createPdf).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(field('Tax rate (%)'));
+
+      await click('Remove', taxes()!);
+      await click('Generate Report');
+      expect(createPdf).toHaveBeenCalledOnce();
+    });
+
+    it('shows no totals while a Part is invalid', async () => {
+      await open();
+      await click('Add taxes');
+      await type('Tax rate (%)', '5');
+      await fillPart(0, '1', 'x');
+      expect(totals()).toEqual(['Subtotal: —', 'Tax (5%): —', 'Total: —']);
+    });
+
+    it('moves focus to "Add another", not the taxes, after removing the last Part', async () => {
+      await open();
+      await click('Add taxes');
+      await click('Remove', rows('Parts')[0]);
+      expect(document.activeElement!.textContent!.trim()).toBe('Add another');
+      expect(totals()).toEqual(['Subtotal: $0.00', 'Tax (0%): $0.00', 'Total: $0.00']);
+    });
+
+    it('warns before leaving once a rate is entered', async () => {
+      await open();
+      await click('Add taxes');
+      expect(warnsOnClose()).toBe(false);
+      await type('Tax rate (%)', '0');
+      expect(warnsOnClose()).toBe(true);
+      await click('Remove', taxes()!);
+      expect(warnsOnClose()).toBe(false);
+    });
+
+    it('are removed by Clear form', async () => {
+      await open();
+      await click('Add taxes');
+      await type('Tax rate (%)', 'x');
+      await click('Clear form');
+      expect(taxes()).toBeNull();
+      expect(totals()).toEqual(['Total parts cost: $0.00']);
+      expect(warnsOnClose()).toBe(false);
+      await click('Add taxes');
+      expect(field('Tax rate (%)').value).toBe('');
+    });
+  });
+
   it('downloads the Report, named after the maintenance date', async () => {
     await open();
     await type('Maintenance date', '2026-01-31');

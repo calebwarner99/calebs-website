@@ -110,33 +110,17 @@
             <app-growing-text label="Notes" [fieldId]="'part-notes-' + i" [field]="part.notes" />
           </div>
           @for (field of amountFields; track field.key) {
-            @let amount = part[field.key];
-            @let id = 'part-' + field.key + '-' + i;
             <div class="column">
-              <div class="field">
-                <label class="label" [for]="id">{{ field.label }}</label>
-                <div class="control">
-                  <input
-                    class="input"
-                    inputmode="decimal"
-                    [class.is-danger]="amount().invalid()"
-                    [attr.aria-invalid]="amount().invalid()"
-                    [attr.aria-describedby]="amount().invalid() ? id + '-error' : null"
-                    [id]="id"
-                    [formField]="amount"
-                  />
-                </div>
-                @for (error of amount().errors(); track error.kind) {
-                  <p class="help is-danger" role="alert" [id]="id + '-error'">
-                    {{ error.message }}
-                  </p>
-                }
-              </div>
+              <app-amount-field
+                [label]="field.label"
+                [fieldId]="'part-' + field.key + '-' + i"
+                [field]="part[field.key]"
+              />
             </div>
           }
           <div class="column">
             <p class="label">Line total</p>
-            <p class="line-total">{{ lineTotal(part().value()) }}</p>
+            <p class="line-total">{{ formatCents(lineTotal(part().value())) }}</p>
           </div>
           <div class="column is-narrow remove">
             <button type="button" class="button" (click)="remove('parts', i, partsSection)">
@@ -146,10 +130,31 @@
         </div>
       </div>
     }
-    <p class="block">
-      <strong>Total parts cost: {{ partsTotal() }}</strong>
-    </p>
-    <button type="button" class="button add" (click)="addPart()">Add another</button>
+    @if (form.taxes.added().value()) {
+      <div class="box" role="group" aria-label="Taxes">
+        <div class="columns">
+          <div class="column">
+            <app-amount-field label="Tax rate (%)" fieldId="tax-rate" [field]="form.taxes.rate" />
+          </div>
+          <div class="column is-narrow remove-taxes">
+            <button type="button" class="button" (click)="removeTaxes(partsSection)">Remove</button>
+          </div>
+        </div>
+      </div>
+    }
+    <div class="block totals">
+      @for (total of totals(); track $index) {
+        <p>
+          <strong>{{ total.label }}: {{ formatCents(total.cents) }}</strong>
+        </p>
+      }
+    </div>
+    <div class="buttons">
+      <button type="button" class="button add" (click)="addPart()">Add another</button>
+      @if (!form.taxes.added().value()) {
+        <button type="button" class="button add-taxes" (click)="addTaxes()">Add taxes</button>
+      }
+    </div>
   </section>
 
   <section class="block" aria-labelledby="signature">

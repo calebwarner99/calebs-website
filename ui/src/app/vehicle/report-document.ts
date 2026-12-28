@@ -1,7 +1,7 @@
 import pdfMake from 'pdfmake/build/pdfmake';
 import type { Content, TableCell } from 'pdfmake/interfaces';
-import { formatCents, formatUnitCost, lineTotal, partsTotal } from './money';
-import { Part, ReportEntries, Service, withoutEmptyRows } from './report-entries';
+import { formatCents, formatUnitCost, lineTotal, partsTotals, Total } from './money';
+import { Part, ReportEntries, Service, Taxes, withoutEmptyRows } from './report-entries';
 
 // Only `ReportPdf` may import this file, lazily: it brings in the PDF libraries.
 
@@ -57,9 +57,9 @@ function servicesSection(services: Service[]): Content[] {
   ];
 }
 
-function partsSection(parts: Part[]): Content[] {
+function partsSection(parts: Part[], taxes: Taxes): Content[] {
   if (!parts.length) return [];
-  const totalRow = (label: string, cents: bigint): TableCell[] => [
+  const totalRow = ({ label, cents }: Total): TableCell[] => [
     { text: label, colSpan: 4, alignment: 'right', bold: true },
     '',
     '',
@@ -87,7 +87,7 @@ function partsSection(parts: Part[]): Content[] {
             right(formatUnitCost(part.unitCost)),
             right(formatCents(lineTotal(part))),
           ]),
-          totalRow('Total parts cost', partsTotal(parts)),
+          ...partsTotals(parts, taxes).map(totalRow),
         ],
       },
       layout: 'lightHorizontalLines',
@@ -97,7 +97,8 @@ function partsSection(parts: Part[]): Content[] {
 }
 
 export function createReportPdf(entries: ReportEntries): Promise<Blob> {
-  const { maintenance, owner, vehicle, services, parts, signature } = withoutEmptyRows(entries);
+  const { maintenance, owner, vehicle, services, parts, taxes, signature } =
+    withoutEmptyRows(entries);
 
   pdfMake.setFonts({
     Roboto: {
@@ -145,7 +146,7 @@ export function createReportPdf(entries: ReportEntries): Promise<Blob> {
           margin: [0, 0, 0, 30],
         },
         ...servicesSection(services),
-        ...partsSection(parts),
+        ...partsSection(parts, taxes),
         {
           unbreakable: true,
           stack: [
