@@ -21,7 +21,7 @@ Personal site hosting several applets behind one navbar: Finance Review, Vehicle
 | Containers | Docker, Eclipse Temurin 25 images, PostgreSQL 18 (local) |
 | DNS | Cloudflare |
 | Saved data | PostgreSQL, not browser `localStorage` |
-| Login | Spring Security (not added yet) |
+| Sign-in | Google only, through Spring Security (not added yet) |
 
 ### Bulma
 

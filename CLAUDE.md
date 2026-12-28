@@ -13,7 +13,7 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 - Bulma Sass: `@use`/`@forward` only the parts in use (see `README.md`); do not import `bulma.min.css`.
 - Excel export (Finance Review): install `xlsx` only when that is built, from the SheetJS CDN, not the npm registry: `npm i --save https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz` (in `ui/`).
 - Saved data goes in PostgreSQL, not browser `localStorage`.
-- Login: Spring Security. Not added yet.
+- Sign-in: Google only, through Spring Security (`docs/adr/0003-google-sign-in-only.md`). Not added yet.
 - UI test and format: Vitest, jsdom, Prettier.
 - Backend: Java 25, Spring Boot 4.2 (Web MVC, Validation, Actuator), Maven 3.10 multi-module. Tests: Spring Boot test starters.
 - Database: PostgreSQL. Neon (prod), Docker `postgres:18` (local). Flyway owns the schema; Spring Data JDBC reads it (`docs/adr/0001-spring-data-jdbc.md`).
