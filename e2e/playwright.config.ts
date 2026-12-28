@@ -32,6 +32,8 @@ export default defineConfig({
         SPRING_DATASOURCE_URL: 'jdbc:postgresql://localhost:5433/test',
         SPRING_DATASOURCE_USERNAME: 'test',
         SPRING_DATASOURCE_PASSWORD: 'test',
+        // From backend/app, where Maven runs the backend.
+        APP_BACKUP_COMMAND: 'node,../../scripts/backups/backup.mjs,test',
       },
       url: `${BACKEND}/actuator/health`,
       reuseExistingServer: false,

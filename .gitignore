@@ -42,6 +42,9 @@ build/
 ### Secrets ###
 .env
 
+### This machine's key for backups ###
+.backup-public-key.asc*
+
 ### Local plans ###
 plans/
 .neon

@@ -27,6 +27,7 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 - UI: `npx ng build`, `npx ng test --watch=false` (in `ui/`)
 - E2E: `npx playwright test` (in `e2e/`)
 - Sonar: `node scripts/sonar.mjs` (needs `SONAR_TOKEN` in `.env`: see `README.md`)
+- Backup and restore tests: `node --test "scripts/backups/*.test.mjs"` (needs Docker; own containers and throwaway keys)
 - All local checks: `node scripts/local-checks.mjs`
 - Image: `docker build -f backend/app/Dockerfile backend/`
 - Test DB: `docker compose -p calebs-website-test -f docker-compose.test.yml up -d --wait`
@@ -40,7 +41,7 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 - the Site running on it: `:4200` and `:8080`
 - the backup folder: `BACKUP_DIR`
 
-Use `dev.cmd test` and `docker-compose.test.yml` (port 5433) instead, with fake data only. `dev.cmd` refuses to run when `CLAUDECODE` is set, and a hook (`.claude/hooks/personal-data-guard.mjs`) blocks calls aimed at the above. Both are safeguards against accidents, not a lock: if something gets past them, this rule still holds. If the hook blocks something harmless, reword the command; do not work around the rule.
+Use `dev.cmd test` and `docker-compose.test.yml` (port 5433) instead, with fake data only. `dev.cmd`, `setup-backups.cmd` and `restore.cmd` refuse to run without `test` when `CLAUDECODE` is set, and a hook (`.claude/hooks/personal-data-guard.mjs`) blocks calls aimed at the above. Both are safeguards against accidents, not a lock: if something gets past them, this rule still holds. If the hook blocks something harmless, reword the command; do not work around the rule.
 
 ## Local checks
 
@@ -68,7 +69,8 @@ Before opening a pull request, when code changed and something could have broken
 - `PORT`: backend listen port. Set it for the backend only: `ng serve` uses it too
 - `APP_LOCAL_MODE`: `true` turns on local mode. Off by default; set by `dev.cmd`, never on the public Site
 - `APP_LOCAL_UI_ORIGIN`: the one origin allowed in local mode, default `http://localhost:4200`
-- `BACKUP_DIR`: folder for backups of the personal database, read from `.env` by the hook. Nothing writes to it yet
+- `BACKUP_DIR`: folder for encrypted backups of the personal database, read from `.env` by the backup scripts and the hook
+- `APP_BACKUP_COMMAND`: what the backend runs for `POST /backups`, set by `dev.cmd` and `e2e/playwright.config.ts`
 - `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`: personal database name and login. Local compose and the backend both read them from `.env`
 - `POSTGRES_HOST`, `POSTGRES_PORT`: database address, default `localhost` and `5432`
 - `SPRING_DATASOURCE_URL`, `_USERNAME`, `_PASSWORD`: override the above for a hosted database

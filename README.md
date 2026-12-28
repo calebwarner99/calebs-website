@@ -71,6 +71,8 @@ Needs JDK 25, Maven 3.10, Node 26, Docker.
 cp .env.example .env   # repo root; fill in values
 ```
 
+Then [set up backups](#set-up-once), or [restore them on a new machine](#on-a-new-machine): `dev.cmd` does not start without. `dev.cmd test` needs neither, nor `.env`.
+
 ## Run
 
 On Windows, from the repo root:
@@ -81,6 +83,7 @@ On Windows, from the repo root:
 | Defined in | `docker-compose.yml`, login from `.env` | `docker-compose.test.yml`, fixed login, needs no `.env` |
 | Database port | 5432 | 5433 |
 | Data | Kept in a Docker volume | In memory. Every start is an empty database |
+| Backup at start | Yes, or it does not start | No |
 | UI | http://localhost:4200 | http://localhost:4201 |
 | Backend | http://localhost:8080 | http://localhost:8081 |
 | Used by | You | You, the E2E tests and AI agents |
@@ -103,9 +106,74 @@ Local mode is for saving private data on your own machine, with no sign-in ([why
 
 The UI does not ask the backend which mode it is in: `savingAvailable` in `ui/src/environments/` is on for development and E2E, and off for production.
 
+### Backups
+
+`dev.cmd` backs up the personal database every time, before the backend starts. If it can't, it says why and stops. In local mode the backend also backs up on `POST /backups`, which Finance Review calls on export.
+
+Each backup is a new encrypted file named with its date and time, such as `2026-01-31_18-05-00.dump.asc`. Nothing ever deletes one. Delete old ones yourself if they take too much space. A file ending in `.partial` is from a backup that was cut off: it is useless and can go.
+
+| | What it is for | Where it is |
+|---|---|---|
+| Public key | Creates backups. Cannot open them | `.backup-public-key.asc` in the repo folder, ignored by git. Out of the backup folder, so that nobody who can change that folder can swap it |
+| Private key | Opens backups, together with the passphrase | `private-key.asc` in the backup folder. Keep it with the backups, and copy it along if you copy them elsewhere |
+| Passphrase | Unlocks the private key. Asked for only to restore, or to put back the public key | In your password manager. Never on this machine |
+
+**If you lose the passphrase or the private key, every backup is useless.** There is no way to recover or reset either.
+
+#### Set up, once
+
+The commands are for PowerShell, in the repo folder.
+
+1. Choose a folder outside the repo and create it. A folder on another drive, or one that syncs to another place, also survives a broken disk.
+2. In `.env`, set `BACKUP_DIR` to its full path, with `/` and no quotes: `BACKUP_DIR=C:/Backups/site`.
+3. In your password manager, generate a long passphrase and save it.
+4. Run `.\setup-backups.cmd` and paste the passphrase, twice. It does not show while you type. The first time, this can take a minute to download PostgreSQL. It ends with `Created the keys.`
+5. Run `.\dev.cmd`. Look for the line `Backed up to ...` and check that the file is in the folder.
+6. Check once that you can restore: stop the Site, then follow the next section with that file. It holds the data you already have.
+
+On a machine that already used backups, or with a backup folder from another machine, see "On a new machine" instead.
+
+#### Restore
+
+This replaces the **whole** personal database, for every applet, with what it held at the time of the backup.
+
+1. Stop the Site: press Ctrl+C in both of its windows. Close other database tools too. Restoring refuses to run while anything uses the database.
+2. Run `.\restore.cmd 2026-01-31_18-05-00.dump.asc`, with the name of a file in the backup folder, or a full path in quotes. Only restore files you trust: backups are encrypted but not signed, so anyone who can write to the folder could put in a forged one, which would run with full rights on the database.
+3. Type or paste the passphrase.
+4. It backs up the current data, to a file ending in `_before-restore.dump.asc`, and prints its name.
+5. It ends with `Restored ...` and the command that takes you back to the data from before. Then start the Site with `.\dev.cmd`.
+
+The current data is replaced only in the last moment, once the backup has been restored completely beside it. If anything fails before that, such as a wrong passphrase or a damaged file, nothing changes. It also stops if the current data may have changed meanwhile. PostgreSQL's own upkeep can cause that too: make sure the Site is stopped, then try again.
+
+#### On a new machine
+
+You need this repo, the backup folder and the passphrase. Do not run setup first.
+
+1. Follow [Setup](#setup). In `.env`, choose any database name, user and password: they need not match the old ones.
+2. Copy the backup folder to the new machine, with `private-key.asc`, and set `BACKUP_DIR` to it.
+3. Run `.\restore.cmd` with the name of the newest backup. It also puts back the public key.
+4. Start the Site with `.\dev.cmd`.
+
+To put back a missing public key without restoring, run `.\setup-backups.cmd`: it finds the private key and asks for its passphrase. It never replaces a key.
+
+#### Recover one Review
+
+To get back a single deleted or broken Review, without losing what changed since:
+
+1. Restore a backup from when the Review was still right. **Note the name of the `_before-restore` file that it prints**: that is your current data.
+2. Start the Site, open the Review and export it to Excel.
+3. Stop the Site and restore the `_before-restore` file from step 1. Do not just take the newest backup: starting the Site and exporting in step 2 made newer ones, of the old data.
+4. Start the Site and import the Excel file.
+
+#### Try it without real data
+
+`.\setup-backups.cmd test` and `.\restore.cmd test <file>` do the same on the test database, with keys and backups in `calebs-website-test` in the system's temporary folder. With `dev.cmd test` and in the E2E tests, `POST /backups` does too: it creates a throwaway key if there is none, with the passphrase `only fake data`. They never use `BACKUP_DIR`.
+
+On other systems, run `node scripts/backups/setup-backups.mjs`, `backup.mjs` and `restore.mjs`, with the same arguments.
+
 ### Keeping AI agents out of the personal database
 
-Claude Code is told in `CLAUDE.md` to use only the test database. Two safeguards back that up: `dev.cmd` without `test` stops when `CLAUDECODE` is set, and a hook (`.claude/hooks/personal-data-guard.mjs`, needs Node) blocks commands and tool calls aimed at the personal database, its ports (5432, 8080, 4200) or the folder in `BACKUP_DIR`. They prevent accidents. They are not a lock: a script that connects by itself gets past them.
+Claude Code is told in `CLAUDE.md` to use only the test database. Two safeguards back that up: `dev.cmd`, `setup-backups.cmd` and `restore.cmd` without `test` stop when `CLAUDECODE` is set, and a hook (`.claude/hooks/personal-data-guard.mjs`, needs Node) blocks commands and tool calls aimed at the personal database, its ports (5432, 8080, 4200) or the folder in `BACKUP_DIR`. They prevent accidents. They are not a lock: a script that connects by itself gets past them.
 
 ### By hand
 
@@ -113,10 +181,12 @@ This is what `dev.cmd` does, on the personal database:
 
 ```sh
 docker compose up -d --wait postgres  # the backend reads .env itself
+node scripts/backups/backup.mjs       # before any change to the tables
 
 cd backend
 mvn -B install -DskipTests            # needed so app can resolve sibling modules
-APP_LOCAL_MODE=true mvn -pl app spring-boot:run   # http://localhost:8080/actuator/health
+export APP_LOCAL_MODE=true APP_BACKUP_COMMAND=node,../../scripts/backups/backup.mjs
+mvn -pl app spring-boot:run             # http://localhost:8080/actuator/health
 
 # second terminal, from repo root
 cd ui
@@ -132,9 +202,11 @@ The backend needs PostgreSQL to start. Flyway creates and seeds the tables on st
 | Env var | Meaning |
 |---|---|
 | `APP_LOCAL_MODE` | `true` turns on local mode. Default `false` |
+| `APP_BACKUP_COMMAND` | What `POST /backups` runs in local mode, split by commas. `dev.cmd` sets it. Without it, that endpoint answers 500 |
 | `APP_LOCAL_UI_ORIGIN` | The one origin allowed in local mode. Default `http://localhost:4200` |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Personal database name and login (required without the last row) |
 | `POSTGRES_HOST`, `POSTGRES_PORT` | Default `localhost` and `5432` |
+| `BACKUP_DIR` | Folder for encrypted backups of the personal database. See [Backups](#backups) |
 | `SPRING_DATASOURCE_URL`, `_USERNAME`, `_PASSWORD` | Override the above, e.g. for a hosted database that needs URL options |
 
 ## Add a Workout
@@ -212,7 +284,7 @@ Install its browser first, and again after updating the version in the agent fil
 
 ### Local checks
 
-`node scripts/local-checks.mjs` runs the hook tests, lockfile checks, formatting check, E2E type check, UI build, tests, mutation tests, E2E tests, Docker image build and Sonar, and ends in PASS or FAIL. It needs what each of those needs, above and below. A check that hangs is stopped and fails. In Claude Code, `/local-checks` runs the script and the browser review, as the change needs. A hook (`.claude/settings.json`, needs Node) stops the first `gh pr create` for each commit as a reminder; running it again goes through.
+`node scripts/local-checks.mjs` runs the hook tests, backup and restore tests, lockfile checks, formatting check, E2E type check, UI build, tests, mutation tests, E2E tests, Docker image build and Sonar, and ends in PASS or FAIL. It needs what each of those needs, above and below. A check that hangs is stopped and fails. In Claude Code, `/local-checks` runs the script and the browser review, as the change needs. A hook (`.claude/settings.json`, needs Node) stops the first `gh pr create` for each commit as a reminder; running it again goes through.
 
 ## Deploy
 
