@@ -168,6 +168,21 @@ describe('Vehicle Report', () => {
     expect(rows(name).map((row) => field(label, row).value)).toEqual(['']);
   });
 
+  it('keeps an error with its Part when an earlier one is removed', async () => {
+    await open();
+    await click('Add another', section('Parts'));
+    await fillPart(1, '-1', '2');
+
+    await click('Remove', rows('Parts')[0]);
+    await click('Generate Report');
+
+    const quantity = field('Quantity', rows('Parts')[0]);
+    expect(quantity.value).toBe('-1');
+    expect(quantity.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(quantity);
+    expect(createPdf).not.toHaveBeenCalled();
+  });
+
   it('rounds each line total to the cent before adding', async () => {
     await open();
     expect(section('Parts').textContent).toContain('Total parts cost: $0.00');

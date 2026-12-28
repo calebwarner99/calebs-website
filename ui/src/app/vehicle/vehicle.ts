@@ -85,7 +85,8 @@ export class Vehicle {
       const [entered, untouched] = [this.entries(), this.untouched()].map((entries) =>
         JSON.stringify(withoutEmptyRows(entries)),
       );
-      return entered !== untouched;
+      // A partly filled date is an entry too, but only the field itself knows of it.
+      return entered !== untouched || this.form().invalid();
     });
   }
 

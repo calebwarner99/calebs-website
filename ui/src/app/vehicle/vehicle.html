@@ -66,7 +66,7 @@
 
   <section #servicesSection class="block" aria-labelledby="services">
     <h2 class="title is-4" id="services">Services</h2>
-    @for (service of form.services; track service; let i = $index) {
+    @for (service of form.services; track $index; let i = $index) {
       <div class="box" role="group" [attr.aria-label]="'Service ' + (i + 1)">
         <div class="columns">
           <div class="column">
@@ -96,7 +96,7 @@
 
   <section #partsSection class="block" aria-labelledby="parts">
     <h2 class="title is-4" id="parts">Parts</h2>
-    @for (part of form.parts; track part; let i = $index) {
+    @for (part of form.parts; track $index; let i = $index) {
       <div class="box" role="group" [attr.aria-label]="'Part ' + (i + 1)">
         <div class="columns is-multiline">
           <div class="column is-6">

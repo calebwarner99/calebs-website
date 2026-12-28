@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, Page, test } from '@playwright/test';
+import { expect, Locator, Page, test } from '@playwright/test';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 const LETTER = { width: 612, height: 792 };
@@ -151,6 +151,10 @@ test('keeps a section title on the same page as the start of its table', async (
 });
 
 test('asks for a full date when one is partly cleared', async ({ page }) => {
+  const warnings: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'warning') warnings.push(message.text());
+  });
   await page.goto('/vehicle');
   const date = page.getByLabel('Maintenance date', { exact: true });
   const today = await date.inputValue();
@@ -164,6 +168,17 @@ test('asks for a full date when one is partly cleared', async ({ page }) => {
   await expect(error).toBeVisible();
   await expect(date).toHaveAttribute('aria-invalid', 'true');
   await expect(date).toHaveAccessibleDescription('Enter a full date, or clear it.');
+
+  // Something to lose, even as the only entry.
+  let asked = false;
+  page.once('dialog', (dialog) => {
+    asked = true;
+    return dialog.dismiss();
+  });
+  await page.getByRole('navigation').getByRole('link', { name: 'Punsite' }).click();
+  expect(asked).toBe(true);
+  await expect(page).toHaveURL('/vehicle');
+  await expect(error).toBeVisible();
 
   await page.getByRole('button', { name: 'Generate Report' }).click();
   await expect(page.getByText('Correct the fields marked in red')).toBeVisible();
@@ -185,6 +200,30 @@ test('asks for a full date when one is partly cleared', async ({ page }) => {
   await page.getByRole('button', { name: 'Clear form' }).click();
   await expect(error).toBeHidden();
   await expect(date).toHaveValue(today);
+  expect(warnings).toEqual([]);
+});
+
+test('keeps Remove level with the inputs of its row', async ({ page }) => {
+  await page.goto('/vehicle');
+  const service = row(page, 'Service 1');
+  const part = row(page, 'Part 1');
+  const top = async (locator: Locator) => (await locator.boundingBox())!.y;
+  const expectLevel = async () => {
+    for (const [group, label] of [
+      [service, 'Service description'],
+      [part, 'Quantity'],
+    ] as const) {
+      const input = await top(group.getByLabel(label));
+      expect(await top(group.getByRole('button', { name: 'Remove' }))).toBeCloseTo(input, 0);
+    }
+  };
+  await expectLevel();
+
+  await service.getByLabel('Service description').fill('one\ntwo\nthree');
+  await part.getByLabel('Notes').fill('one\ntwo\nthree');
+  await part.getByLabel('Quantity').fill('-1');
+  await expect(part.getByRole('alert')).toBeVisible();
+  await expectLevel();
 });
 
 test('stays on Vehicle Report when Back is cancelled, and can still go back later', async ({

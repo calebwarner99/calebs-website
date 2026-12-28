@@ -1,3 +1,5 @@
+@use 'bulma/sass/utilities/mixins';
+
 @font-face {
   font-family: 'Dancing Script';
   src: url('/fonts/dancing-script/DancingScript.ttf') format('truetype');
@@ -14,6 +16,9 @@
   line-height: 2.5rem;
 }
 
+// Level with the inputs beside it, which have a label above: its line height plus its margin.
 .remove {
-  align-self: flex-end;
+  @include mixins.tablet {
+    margin-top: 2rem;
+  }
 }
