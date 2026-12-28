@@ -10,13 +10,23 @@ import { root } from './backups.mjs';
 /** The passphrase of the key that backup.mjs creates for the test database, whose data is fake. */
 export const TEST_PASSPHRASE = 'only fake data';
 
-/** Returns the target that the command line names, and the arguments after it. */
-export function chooseTarget([first, ...others] = process.argv.slice(2)) {
-  if (first === 'test') return { target: testTarget(), args: others };
-  return {
-    target: personalTarget(readSettings()),
-    args: first === undefined ? [] : [first, ...others],
-  };
+/**
+ * Returns the target that the command line names, and the file after it if the script takes one. Anything
+ * else is an error, so that a typing mistake in `test` never means the personal database.
+ */
+export function chooseTarget({ takesFile = false, args = process.argv.slice(2) } = {}) {
+  const isTest = args[0]?.toLowerCase() === 'test';
+  const others = isTest ? args.slice(1) : args;
+  if (!takesFile && others.length) {
+    throw new Error(`Unknown argument: ${others[0]}. Use none, or test for the test database.`);
+  }
+  if (takesFile && others.length !== 1) {
+    throw new Error(
+      'Name one backup, in quotes if it has spaces: restore.cmd <file>, or restore.cmd test <file> for ' +
+        'the test database.',
+    );
+  }
+  return { target: isTest ? testTarget() : personalTarget(readSettings()), file: others[0] };
 }
 
 function testTarget() {

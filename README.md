@@ -138,12 +138,12 @@ On a machine that already used backups, or with a backup folder from another mac
 This replaces the **whole** personal database, for every applet, with what it held at the time of the backup.
 
 1. Stop the Site: press Ctrl+C in both of its windows. Close other database tools too. Restoring refuses to run while anything uses the database.
-2. Run `.\restore.cmd 2026-01-31_18-05-00.dump.asc`, with the name of a file in the backup folder, or a full path in quotes.
-3. It first backs up the current data, to a file ending in `_before-restore.dump.asc`, and prints its name.
-4. Type or paste the passphrase.
+2. Run `.\restore.cmd 2026-01-31_18-05-00.dump.asc`, with the name of a file in the backup folder, or a full path in quotes. Only restore files you trust: backups are encrypted but not signed, so anyone who can write to the folder could put in a forged one, which would run with full rights on the database.
+3. Type or paste the passphrase.
+4. It backs up the current data, to a file ending in `_before-restore.dump.asc`, and prints its name.
 5. It ends with `Restored ...` and the command that takes you back to the data from before. Then start the Site with `.\dev.cmd`.
 
-The current data is replaced only in the last moment, once the backup has been restored completely beside it. If anything fails before that, such as a wrong passphrase or a damaged file, nothing changes.
+The current data is replaced only in the last moment, once the backup has been restored completely beside it. If anything fails before that, such as a wrong passphrase or a damaged file, nothing changes. If the current data changes meanwhile, it stops too: try again.
 
 #### On a new machine
 

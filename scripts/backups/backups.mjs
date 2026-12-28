@@ -6,7 +6,7 @@
 //
 // Secrets reach a container only on standard input. Other programs can read arguments and environments.
 import { spawn } from 'node:child_process';
-import { createReadStream, existsSync, realpathSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { open, readFile, rename, rm } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { isAbsolute, join, relative } from 'node:path';
@@ -17,6 +17,7 @@ import { pipeline } from 'node:stream/promises';
 export const root = join(import.meta.dirname, '../..');
 
 const PRIVATE_KEY = 'private-key.asc';
+const BACKUP = '.dump.asc';
 const END_OF_BACKUP = '-----END PGP MESSAGE-----\n';
 
 // Two databases exist only while restoring: the backup on its way in, and the replaced data on its way out.
@@ -26,6 +27,9 @@ const OUTGOING = 'backup_restore_outgoing';
 const IN_USE =
   'Something is using the database, probably the backend. Stop the Site and close any other database ' +
   'tool, then try again.';
+
+// gpg says this whenever it is told not to start its agent.
+const NO_AGENT = /^gpg: no gpg-agent running in this session\r?\n/gm;
 
 const GPG = 'gpg --batch --quiet --pinentry-mode loopback';
 
@@ -76,7 +80,9 @@ export async function docker(args, { input = [], output = text, minutes } = {}) 
   // First, because a full disk also makes docker fail, without saying why.
   if (received.status === 'rejected') throw received.reason;
   if (exit.value !== 0) {
-    throw new Error(errors.value?.trim() || `docker ended with status ${exit.value}.`);
+    throw new Error(
+      errors.value?.replace(NO_AGENT, '').trim() || `docker ended with status ${exit.value}.`,
+    );
   }
   return received.value;
 }
@@ -118,7 +124,11 @@ async function createFile(path, write) {
     await rename(partial, path);
   } catch (error) {
     await file.close().catch(() => {});
-    await rm(partial, { force: true, maxRetries: 5 });
+    // Virus scanners and sync programs can lock it for a moment. Retries need `recursive`, even for a file.
+    // If it stays, its name says that it is incomplete, and why it is there matters more.
+    await rm(partial, { force: true, recursive: true, maxRetries: 5, retryDelay: 200 }).catch(
+      () => {},
+    );
     throw error;
   }
 }
@@ -180,13 +190,15 @@ cat "$GNUPGHOME/public.asc"
  * askNew and ask return a passphrase, for a new key and for the existing one.
  */
 export async function setUpKeys(target, { askNew, ask }) {
-  const privatePath = join(backupFolder(target), PRIVATE_KEY);
+  const folder = backupFolder(target);
+  const privatePath = join(folder, PRIVATE_KEY);
   const hasPublic = existsSync(target.publicKey);
   if (existsSync(privatePath)) {
     if (hasPublic) {
       throw new Error('Backups are already set up. Setup never replaces keys, so nothing changed.');
     }
-    await putBackPublicKey(target, await ask());
+    const publicKey = await unlock(await readPrivateKey(target), await ask());
+    await savePublicKey(target, publicKey);
     return 'put back';
   }
   if (hasPublic) {
@@ -195,6 +207,15 @@ export async function setUpKeys(target, { askNew, ask }) {
         'folder moved, correct BACKUP_DIR or move the private key there too. Setup never replaces keys, ' +
         `so nothing changed. Only if the private key is lost: delete ${target.publicKey} and run setup ` +
         'again. Older backups then stay unreadable.',
+    );
+  }
+
+  // A new key could not open them, and its file would clash with theirs when that arrives.
+  if (readdirSync(folder).some((name) => name.includes(BACKUP))) {
+    throw new Error(
+      `${folder} holds backups, but not their private key: ${PRIVATE_KEY}. If the folder is still being ` +
+        'copied or synced, wait until the key is there, then run setup again. If the key is lost, choose ' +
+        'an empty folder. Nothing was created.',
     );
   }
 
@@ -209,14 +230,13 @@ ${GPG} --passphrase-fd 0 --armor --export-secret-keys
   const publicKey = await unlock(privateKey, passphrase);
   // If this stops between the two, the next setup puts back the public key.
   await createFile(privatePath, (file) => file.writeFile(privateKey));
-  await createFile(target.publicKey, (file) => file.writeFile(publicKey));
+  await savePublicKey(target, publicKey);
   return 'created';
 }
 
-/** Someone who can change the backup folder could swap the private key, but not for one this unlocks. */
-async function putBackPublicKey(target, passphrase) {
-  const publicKey = await unlock(await readPrivateKey(target), passphrase);
-  await createFile(target.publicKey, (file) => file.writeFile(publicKey));
+/** Only for a key that `unlock` returned: anyone who can change the backup folder can swap the private key. */
+function savePublicKey(target, publicKey) {
+  return createFile(target.publicKey, (file) => file.writeFile(publicKey));
 }
 
 function timestamp(date) {
@@ -262,7 +282,7 @@ pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB" |
   const name = timestamp(new Date()) + note;
   // Two backups can start in the same second.
   for (let copy = 1; ; copy++) {
-    const path = join(folder, `${name}${copy > 1 ? `_${copy}` : ''}.dump.asc`);
+    const path = join(folder, `${name}${copy > 1 ? `_${copy}` : ''}${BACKUP}`);
     try {
       await createFile(path, write);
       return path;
@@ -301,9 +321,60 @@ export async function requireUnused(target) {
 }
 
 /**
+ * How many rows were ever written in the database, by sessions that ended. It can also grow by itself, when
+ * PostgreSQL updates its statistics, so a difference only means that the data may have changed.
+ */
+const ROWS_WRITTEN = `SELECT tup_inserted + tup_updated + tup_deleted FROM pg_stat_database`;
+
+/**
+ * Swaps the databases at once or not at all, and only if nothing was written since `rowsWritten`. Once
+ * renamed, nobody can connect until the end, and renaming fails while anybody is connected.
+ */
+async function swap(target, rowsWritten) {
+  const outcome = await sql(
+    target,
+    `BEGIN;
+     ALTER DATABASE :"db" RENAME TO ${OUTGOING};
+     ALTER DATABASE ${INCOMING} RENAME TO :"db";
+     SELECT (${ROWS_WRITTEN} WHERE datname = '${OUTGOING}') = ${rowsWritten} AS unchanged \\gset
+     \\if :unchanged
+       COMMIT;
+     \\else
+       ROLLBACK;
+       \\echo changed
+     \\endif`,
+  ).catch(async (error) => {
+    // It can have been committed all the same, if only the answer got lost.
+    if (await isSwapped(target)) return '';
+    throw error;
+  });
+  if (outcome.trim()) {
+    throw new Error('The current data changed during the restore. Stop the Site, then try again.');
+  }
+}
+
+async function isSwapped(target) {
+  const found = await sql(
+    target,
+    `SELECT count(*) FROM pg_database WHERE datname = '${INCOMING}';`,
+  ).catch((cause) => {
+    throw Object.assign(
+      new Error(
+        'The database stopped answering in the last step, so the data may be replaced or not.',
+        {
+          cause,
+        },
+      ),
+      { isUnclear: true },
+    );
+  });
+  return found.trim() === '0';
+}
+
+/**
  * Replaces the whole database with a backup, after backing up the current data. Returns the path of that
- * backup. The current database is used until the last step, which swaps the two at once or not at all, so
- * an error means that nothing was replaced.
+ * backup. The current database is used until the last step, so an error means that nothing was replaced,
+ * unless it has `isUnclear`.
  */
 export async function restore(target, file, { ask, say = () => {} }) {
   if (!statSync(file, { throwIfNoEntry: false })?.isFile()) {
@@ -312,57 +383,59 @@ export async function restore(target, file, { ask, say = () => {} }) {
   const privateKey = await readPrivateKey(target);
   await requireUnused(target);
 
-  let passphrase;
+  // First, because it can take any time, in which the data could change after it was backed up.
+  const passphrase = await ask();
+  const publicKey = await unlock(privateKey, passphrase);
   if (!existsSync(target.publicKey)) {
-    say('This machine has no public key yet, so the passphrase comes first.');
-    passphrase = await ask();
-    await putBackPublicKey(target, passphrase);
-    say('Put back the public key.');
+    await savePublicKey(target, publicKey);
+    say('Put back the public key, which was missing on this machine.');
   }
+
+  await requireUnused(target);
+  const rowsWritten = (await sql(target, `${ROWS_WRITTEN} WHERE datname = :'db';`)).trim();
   say('Backing up the current data...');
   const previous = await backUp(target, '_before-restore');
   say(`The current data is in ${previous}`);
-  if (passphrase === undefined) {
-    passphrase = await ask();
-    await unlock(privateKey, passphrase);
-  }
 
   say('Restoring...');
-  // Left behind if an earlier restore was stopped.
-  await sql(target, `DROP DATABASE IF EXISTS ${INCOMING}; DROP DATABASE IF EXISTS ${OUTGOING};`);
-  await sql(target, `CREATE DATABASE ${INCOMING} TEMPLATE template0;`);
+  // Left behind if an earlier restore was stopped, which can even still be loading.
+  await sql(
+    target,
+    `DROP DATABASE IF EXISTS ${INCOMING} WITH (FORCE);
+     DROP DATABASE IF EXISTS ${OUTGOING} WITH (FORCE);
+     CREATE DATABASE ${INCOMING} TEMPLATE template0;`,
+  );
   try {
-    // The database's own login owns everything, whatever it was called where the backup was made.
-    const load =
-      'pg_restore --exit-on-error --single-transaction --no-owner --no-privileges ' +
-      `-U "$POSTGRES_USER" -d ${INCOMING}`;
-    const decrypt = `
-head -c "$1" | ${GPG} --import
-${GPG} --passphrase-fd 0 --decrypt
-`;
-    const input = async function* () {
-      yield privateKey;
-      yield `${passphrase}\n`;
-      yield* createReadStream(file);
-    };
-    await runGpg(decrypt, [String(privateKey.length)], input(), (dump) =>
-      docker([...target.exec, 'sh', '-c', load], { input: dump }),
-    ).catch(({ message }) => {
-      throw new Error(`The backup could not be read:\n${message}`);
-    });
+    await load(target, file, privateKey, passphrase);
     await requireUnused(target);
-    await sql(
-      target,
-      `BEGIN;
-       ALTER DATABASE :"db" RENAME TO ${OUTGOING};
-       ALTER DATABASE ${INCOMING} RENAME TO :"db";
-       COMMIT;`,
-    );
+    await swap(target, rowsWritten);
   } catch (error) {
-    await sql(target, `DROP DATABASE IF EXISTS ${INCOMING};`).catch(() => {});
+    await sql(target, `DROP DATABASE IF EXISTS ${INCOMING} WITH (FORCE);`).catch(() => {});
     throw error;
   }
   // The restore is done. If this fails, the next one tries again.
-  await sql(target, `DROP DATABASE IF EXISTS ${OUTGOING};`).catch(() => {});
+  await sql(target, `DROP DATABASE IF EXISTS ${OUTGOING} WITH (FORCE);`).catch(() => {});
   return previous;
+}
+
+/** Decrypts a backup straight into the incoming database. */
+async function load(target, file, privateKey, passphrase) {
+  // The database's own login owns everything, whatever it was called where the backup was made.
+  const command =
+    'pg_restore --exit-on-error --single-transaction --no-owner --no-privileges ' +
+    `-U "$POSTGRES_USER" -d ${INCOMING}`;
+  const decrypt = `
+head -c "$1" | ${GPG} --import
+${GPG} --passphrase-fd 0 --decrypt
+`;
+  const input = async function* () {
+    yield privateKey;
+    yield `${passphrase}\n`;
+    yield* createReadStream(file);
+  };
+  await runGpg(decrypt, [String(privateKey.length)], input(), (dump) =>
+    docker([...target.exec, 'sh', '-c', command], { input: dump }),
+  ).catch(({ message }) => {
+    throw new Error(`The backup could not be read:\n${message}`);
+  });
 }
