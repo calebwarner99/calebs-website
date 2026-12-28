@@ -33,7 +33,7 @@ export interface Total {
 
 /** The lines below the Parts, which are the same in the form and the Report. */
 export function partsTotals(parts: Part[], { added, rate }: Taxes): Total[] {
-  const subtotal = parts.map(lineTotal).reduce(add, 0n);
+  const subtotal = parts.reduce<bigint | undefined>((sum, part) => add(sum, lineTotal(part)), 0n);
   if (!added) return [{ label: 'Total parts cost', cents: subtotal }];
 
   const validRate = isAmount(rate);

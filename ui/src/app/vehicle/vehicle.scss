@@ -12,6 +12,11 @@
   font-size: 1.5rem;
 }
 
+.line-total,
+.totals {
+  overflow-wrap: anywhere;
+}
+
 .line-total {
   line-height: 2.5rem;
 }

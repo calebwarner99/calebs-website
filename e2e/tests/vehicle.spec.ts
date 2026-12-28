@@ -184,6 +184,18 @@ test('keeps long unbroken text on the page', async ({ page }) => {
   for (const { rightEdge } of pages) expect(rightEdge).toBeLessThan(LETTER.width - 39);
 });
 
+test('wraps long numbers on a phone instead of scrolling sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto('/vehicle');
+  await row(page, 'Part 1').getByLabel('Quantity').fill('9'.repeat(60));
+  await row(page, 'Part 1').getByLabel('Unit cost ($)').fill('1');
+  await page.getByRole('button', { name: 'Add taxes' }).click();
+  await page.getByLabel('Tax rate (%)').fill('9'.repeat(60));
+  await expect(page.getByText('Tax (999')).toBeVisible();
+
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+});
+
 test('keeps a section title on the same page as the start of its table', async ({ page }) => {
   await page.goto('/vehicle');
   const description = row(page, 'Service 1').getByLabel('Service description');
