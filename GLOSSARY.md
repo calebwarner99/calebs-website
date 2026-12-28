@@ -21,7 +21,7 @@ The applet for reviewing assets, liabilities, net worth and spending against a b
 _Avoid_: Finance, Finance Workflow, finance app
 
 **Review**:
-One saved instance in Finance Review, covering a range of months.
+One pass through Finance Review, covering a range of months.
 _Avoid_: report, snapshot
 
 **Step**:
@@ -51,6 +51,10 @@ _Avoid_: budget
 The amount spent in a bucket over a review's months.
 _Avoid_: spent
 
+**Checklist**:
+A step listing reminders to tick off. A review can have several, each with its own title.
+_Avoid_: todo, to-do list
+
 ## Vehicle Report
 
 **Vehicle Report**:
@@ -58,7 +62,7 @@ The applet that records maintenance on a vehicle and produces a report.
 _Avoid_: vehicle maintenance report, car maintenance record
 
 **Report**:
-The PDF that Vehicle Report generates.
+The PDF that Vehicle Report generates. Exception: its filename says "Maintenance Record", to match reports already on file.
 _Avoid_: record
 
 **Owner**:
@@ -84,6 +88,10 @@ _Avoid_: repair, job
 **Part**:
 An item used in maintenance, listed with its quantity and unit cost.
 _Avoid_: material, supply
+
+**Attachment**:
+An image or PDF, such as a receipt, added to the end of a report.
+_Avoid_: upload, file
 
 ## Punsite
 

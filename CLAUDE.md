@@ -62,6 +62,8 @@ Before opening a pull request, when code changed and something could have broken
 
 Never commit to main, committing to a feature branch is okay
 
+Branch names use hyphens only, never `/` (e.g. `feature-backend-wake-up`)
+
 ## Public content
 
 This repo is public. ALWAYS keep anything remotely sensitive out of anything that goes public: GitHub issues, comments, PRs, commit messages and committed files. This includes:
