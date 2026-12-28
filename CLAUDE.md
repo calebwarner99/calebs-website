@@ -23,13 +23,24 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 
 - Backend test/build: `mvn -B verify` (in `backend/`)
 - Mutation tests: `mvn -B -pl core test-compile org.pitest:pitest-maven:mutationCoverage` (in `backend/`)
-- Backend run: `mvn -B install -DskipTests` then `mvn -pl app spring-boot:run` (in `backend/`)
-- UI: `npm start`, `npx ng build`, `npx ng test --watch=false` (in `ui/`)
+- Run the Site: `dev.cmd test` (test database, UI `:4201`, backend `:8081`). Plain `dev.cmd` is for the maintainer only
+- UI: `npx ng build`, `npx ng test --watch=false` (in `ui/`)
 - E2E: `npx playwright test` (in `e2e/`)
 - Sonar: `node scripts/sonar.mjs` (needs `SONAR_TOKEN` in `.env`: see `README.md`)
 - All local checks: `node scripts/local-checks.mjs`
 - Image: `docker build -f backend/app/Dockerfile backend/`
-- Local DB: `docker compose up -d`
+- Test DB: `docker compose -p calebs-website-test -f docker-compose.test.yml up -d --wait`
+- Hook tests: `node --test ".claude/hooks/*.test.mjs"`
+
+## Personal database
+
+`dev.cmd` runs the Site on the personal database, which holds the maintainer's real private data. AI agents must never read, change, start, stop or connect to:
+
+- the personal database: the `postgres` service and volume in `docker-compose.yml`, port 5432
+- the Site running on it: `:4200` and `:8080`
+- the backup folder: `BACKUP_DIR`
+
+Use `dev.cmd test` and `docker-compose.test.yml` (port 5433) instead, with fake data only. `dev.cmd` refuses to run when `CLAUDECODE` is set, and a hook (`.claude/hooks/personal-data-guard.mjs`) blocks calls aimed at the above. Both are safeguards against accidents, not a lock: if something gets past them, this rule still holds. If the hook blocks something harmless, reword the command; do not work around the rule.
 
 ## Local checks
 
@@ -43,6 +54,8 @@ Before opening a pull request, when code changed and something could have broken
 - `api`: DTOs and OpenAPI spec only. No logic, no Spring.
 - `ui` talks to `app` over HTTP only.
 - Applets are packages (`xyz.calebwarner.{punsite,workout,vehicle,finance}`), not modules. UI: one lazy route per applet under `ui/src/app/`.
+- Endpoints that must exist only in local mode go in a controller marked `@LocalOnly`, with paths of its own. With local mode off they return 404.
+- Private data refers to `site_user (id)`.
 - No `/api` prefix or context path: `GET /punsite/puns/{id}`.
 - Maven lives only under `backend/`. Versions are managed in `backend/pom.xml`.
 
@@ -52,8 +65,11 @@ Before opening a pull request, when code changed and something could have broken
 
 ## Env vars
 
-- `PORT`: backend listen port
-- `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`: database name and login. Local compose and the backend both read them from `.env`
+- `PORT`: backend listen port. Set it for the backend only: `ng serve` uses it too
+- `APP_LOCAL_MODE`: `true` turns on local mode. Off by default; set by `dev.cmd`, never on the public Site
+- `APP_LOCAL_UI_ORIGIN`: the one origin allowed in local mode, default `http://localhost:4200`
+- `BACKUP_DIR`: folder for backups of the personal database, read from `.env` by the hook. Nothing writes to it yet
+- `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`: personal database name and login. Local compose and the backend both read them from `.env`
 - `POSTGRES_HOST`, `POSTGRES_PORT`: database address, default `localhost` and `5432`
 - `SPRING_DATASOURCE_URL`, `_USERNAME`, `_PASSWORD`: override the above for a hosted database
 - `SONAR_TOKEN`: user token for the local SonarQube, read from `.env` by `scripts/sonar.mjs`
