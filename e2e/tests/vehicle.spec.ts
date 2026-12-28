@@ -37,9 +37,28 @@ async function generate(page: Page) {
   return { filename: download.suggestedFilename(), pages };
 }
 
+/**
+ * Watches from now on for scripts holding the PDF library, told by its code: file names differ with
+ * how the dev server bundles. The returned function resolves to the URLs of those loaded so far.
+ */
+function watchPdfLibrary(page: Page) {
+  const scripts: Promise<{ url: string; code: string }>[] = [];
+  page.on('response', (response) => {
+    if (response.request().resourceType() !== 'script') return;
+    scripts.push(response.text().then((code) => ({ url: response.url(), code })));
+  });
+  return async () => {
+    const loaded = await Promise.all(scripts);
+    // Or finding no library would prove nothing.
+    expect(loaded).not.toEqual([]);
+    return loaded.filter(({ code }) => code.includes('PDFDocument')).map(({ url }) => url);
+  };
+}
+
 const row = (page: Page, name: string) => page.getByRole('group', { name });
 
 test('downloads the Report, keeping everything on the device', async ({ page }) => {
+  const pdfLibrary = watchPdfLibrary(page);
   await page.goto('/vehicle');
   await page.waitForLoadState('networkidle');
   const requests: string[] = [];
@@ -66,7 +85,7 @@ test('downloads the Report, keeping everything on the device', async ({ page }) 
   await row(page, 'Part 2').getByLabel('Notes').fill('No charge');
   await page.getByLabel('Signature text').fill('Sample Signature');
   await page.getByLabel('Signature date', { exact: true }).fill('2026-02-01');
-  expect(requests.filter((url) => url.includes('pdfmake'))).toEqual([]);
+  expect(await pdfLibrary()).toEqual([]);
 
   const { filename, pages } = await generate(page);
 
@@ -97,7 +116,8 @@ test('downloads the Report, keeping everything on the device', async ({ page }) 
   ]);
   expect(pages[0].fontOf('Sample Signature')).toContain('DancingScript');
 
-  expect(requests.filter((url) => url.includes('pdfmake'))).not.toEqual([]);
+  const loaded = await pdfLibrary();
+  expect(loaded).not.toEqual([]);
   expect(requests.filter((url) => /sample|12345|example/i.test(url))).toEqual([]);
   expect(await page.context().storageState()).toEqual({
     cookies: [],
