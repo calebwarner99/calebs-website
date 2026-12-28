@@ -25,6 +25,8 @@ const POSTGRES_CLIENT =
   /^(psql|pgcli|pgbench|pg_dump|pg_dumpall|pg_restore|createdb|dropdb|vacuumdb|reindexdb|clusterdb)$/;
 const SHELL = /^(bash|sh|zsh|cmd|powershell|pwsh)$/;
 const INTERPRETER = /^(node|deno|bun|python|python3|py|ruby|perl|php)$/;
+// The scripts that back up, restore and set up keys, and their .cmd files.
+const BACKUP_SCRIPT = /(^|[\\/])(backup|restore|setup-backups)\.mjs$/;
 const CONNECTS =
   /\bfetch\s*\(|\brequests?\b|urllib|urlopen|\bhttpx?\.|\bconnect|socket|psycopg|asyncpg|\bpg\b|\.goto\s*\(/i;
 
@@ -237,8 +239,13 @@ function checkCommand(command, powershell) {
       continue;
     }
 
-    if (program === 'dev') {
+    if (/^(dev|restore|setup-backups)$/.test(program)) {
       if (args[0]?.toLowerCase() !== 'test') return DEFAULTS;
+      continue;
+    }
+    const script = [words[0].text, ...args].findIndex((word) => BACKUP_SCRIPT.test(word));
+    if ((script === 0 || INTERPRETER.test(program)) && script >= 0) {
+      if (args[script] !== 'test') return DEFAULTS;
       continue;
     }
     if (/^docker(-compose)?$/.test(program)) {
