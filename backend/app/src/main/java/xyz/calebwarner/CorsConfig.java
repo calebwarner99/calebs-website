@@ -10,8 +10,10 @@ class CorsConfig implements WebMvcConfigurer {
 
     private final String[] allowedOrigins;
 
-    CorsConfig(@Value("${app.cors.allowed-origins}") String[] allowedOrigins) {
-        this.allowedOrigins = allowedOrigins;
+    CorsConfig(@Value("${app.local-mode}") boolean localMode,
+               @Value("${app.local-ui-origin}") String localUiOrigin,
+               @Value("${app.cors.allowed-origins}") String[] allowedOrigins) {
+        this.allowedOrigins = localMode ? new String[] {localUiOrigin} : allowedOrigins;
     }
 
     @Override
