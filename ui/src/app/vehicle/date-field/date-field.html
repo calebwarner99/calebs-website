@@ -1,0 +1,37 @@
+<div class="field">
+  <label class="label" [for]="fieldId()">{{ label() }}</label>
+  <div class="field has-addons">
+    <div class="control is-expanded">
+      <input
+        #date
+        class="input"
+        type="date"
+        [class.is-danger]="field()().invalid()"
+        [attr.aria-invalid]="field()().invalid()"
+        [attr.aria-describedby]="field()().invalid() ? fieldId() + '-error' : null"
+        [id]="fieldId()"
+        [formField]="field()"
+      />
+    </div>
+    <div class="control">
+      <button
+        type="button"
+        class="button"
+        [attr.aria-label]="'Pick the ' + label().toLowerCase()"
+        (click)="date.showPicker()"
+      >
+        <span class="icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5" />
+          </svg>
+        </span>
+      </button>
+    </div>
+  </div>
+  <!-- Every date is optional, so only a partly filled one is invalid. -->
+  @if (field()().invalid()) {
+    <p class="help is-danger" role="alert" [id]="fieldId() + '-error'">
+      Enter a full date, or clear it.
+    </p>
+  }
+</div>

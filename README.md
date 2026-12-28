@@ -15,6 +15,7 @@ Personal site hosting several applets behind one navbar: Finance Review, Vehicle
 | UI language | TypeScript 6, RxJS 7 |
 | UI look and feel | Bulma, SCSS |
 | UI test and format | Vitest, jsdom, Prettier |
+| PDF (Vehicle Report) | pdfmake, loaded only when a Report is generated. Its fonts, Roboto and Dancing Script, are served by the Site |
 | UI packages | npm 12, Node 26 |
 | Backend starters | Spring Web MVC, Validation, Actuator |
 | Backend tests | Spring Boot test starters |

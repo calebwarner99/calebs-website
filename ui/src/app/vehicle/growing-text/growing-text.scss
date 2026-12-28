@@ -1,0 +1,26 @@
+// An invisible copy of the text shares the text box's grid cell, so the cell is as tall as the text.
+.control {
+  display: grid;
+
+  &::after {
+    // The space gives a line break at the end its new line.
+    content: attr(data-text) ' ';
+    visibility: hidden;
+    white-space: pre-wrap;
+    border: 1px solid;
+    line-height: 1.5;
+  }
+
+  > .textarea {
+    overflow: hidden;
+    resize: none;
+  }
+
+  &::after,
+  > .textarea {
+    grid-area: 1 / 1;
+    min-width: 0;
+    padding: calc(0.5em - 1px) calc(0.75em - 1px);
+    overflow-wrap: anywhere;
+  }
+}

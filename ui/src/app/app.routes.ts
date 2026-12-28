@@ -1,4 +1,5 @@
 import { Routes } from '@angular/router';
+import { confirmLeaving } from './leave-warning';
 import { SITE_NAME } from './site-name';
 
 export const routes: Routes = [
@@ -21,6 +22,7 @@ export const routes: Routes = [
   {
     path: 'vehicle',
     title: 'Vehicle Report',
+    canDeactivate: [confirmLeaving],
     loadComponent: () => import('./vehicle/vehicle').then((m) => m.Vehicle),
   },
   {
