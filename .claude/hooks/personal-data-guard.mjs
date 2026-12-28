@@ -245,7 +245,7 @@ function checkCommand(command, powershell) {
     }
     const script = [words[0].text, ...args].findIndex((word) => BACKUP_SCRIPT.test(word));
     if ((script === 0 || INTERPRETER.test(program)) && script >= 0) {
-      if (args[script] !== 'test') return DEFAULTS;
+      if (args[script]?.toLowerCase() !== 'test') return DEFAULTS;
       continue;
     }
     if (/^docker(-compose)?$/.test(program)) {

@@ -7,8 +7,8 @@ cd /d "%~dp0"
 
 set APP_LOCAL_MODE=true
 if /i "%~1"=="test" goto test
-if not "%~1"=="" (
-  echo Unknown option "%~1". Use dev.cmd or dev.cmd test.
+if not "%~1%~2"=="" (
+  echo Unknown option "%~1%~2". Use dev.cmd or dev.cmd test.
   exit /b 1
 )
 
