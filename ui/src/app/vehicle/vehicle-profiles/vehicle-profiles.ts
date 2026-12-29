@@ -10,7 +10,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, Subject, takeUntil } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { LoadStatus } from '../../load-status/load-status';
 import { emptyEntries, ReportEntries } from '../report-entries';
@@ -49,6 +49,7 @@ const values = ({ owner, vehicle }: ProfileFields): string[] => [
 })
 export class VehicleProfiles {
   private readonly http = inject(HttpClient);
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly picker = viewChild<ElementRef<HTMLSelectElement>>('picker');
 
   readonly entries = input.required<ProfileFields>();
@@ -75,36 +76,63 @@ export class VehicleProfiles {
     return this.justSaved() && values(this.saved()).every((value, i) => value === entries[i]);
   });
 
-  /** Goes up when the form is cleared or left, so that a request still running no longer changes it. */
-  private resets = 0;
+  /** For the same status while a profile loads as while the list does. */
+  protected readonly loadingProfile = {
+    isLoading: computed(() => this.busy() === 'pick'),
+    error: signal(undefined),
+    reload: () => false,
+  };
+
+  /** The latest request. One from before the form was cleared or left no longer changes the form. */
+  private latest = 0;
+  private readonly cancelPick = new Subject<void>();
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.resets++);
+    inject(DestroyRef).onDestroy(() => this.abandon());
+  }
+
+  /** Stops a pick. A write goes on, as it may have gone through already, but only the list hears of it. */
+  private abandon() {
+    this.latest++;
+    this.cancelPick.next();
+    this.busy.set(undefined);
   }
 
   /** Unpicks the profile, for when the form is cleared. */
   reset() {
-    this.resets++;
+    this.abandon();
     this.picked.set(undefined);
+    this.showPicked();
     this.failure.set('');
     this.justSaved.set(false);
   }
 
   protected async pick(picker: HTMLSelectElement) {
     const id = Number(picker.value);
-    // The choice only shows once it is in the form.
-    picker.value = String(this.picked()?.id ?? '');
-    if (this.busy()) return;
+    if (this.busy() && this.busy() !== 'pick') return this.showPicked();
+    // The latest choice wins.
+    this.abandon();
+    if (id === (this.picked()?.id ?? 0)) return;
     if (!id) {
       if (this.mayReplaceWith(emptyEntries())) this.fillWith(undefined);
-      return;
+      return this.showPicked();
     }
 
-    const resets = this.resets;
-    await this.run('pick', id, 'Could not load the Vehicle profile. Try again.', async () => {
-      const profile = await firstValueFrom(this.http.get<VehicleProfile>(`${PROFILES_URL}/${id}`));
-      if (resets === this.resets && this.mayReplaceWith(profile)) this.fillWith(profile);
-    });
+    await this.run(
+      'pick',
+      id,
+      'Could not load the Vehicle profile. Try again.',
+      async (isLatest) => {
+        const profile = await firstValueFrom(
+          this.http.get<VehicleProfile>(`${PROFILES_URL}/${id}`).pipe(takeUntil(this.cancelPick)),
+          { defaultValue: undefined },
+        );
+        if (!profile || !isLatest()) return;
+        // It may have been renamed in another tab.
+        this.listAs(profile);
+        if (this.mayReplaceWith(profile)) this.fillWith(profile);
+      },
+    );
   }
 
   protected async saveAsNew() {
@@ -117,10 +145,9 @@ export class VehicleProfiles {
     const profile = this.withName(suggestion);
     if (!profile) return;
 
-    const resets = this.resets;
-    await this.run('create', undefined, this.couldNotSave(profile.name), async () => {
+    await this.run('create', undefined, this.couldNotSave(profile.name), async (isLatest) => {
       const { id } = await firstValueFrom(this.http.post<ProfileSummary>(PROFILES_URL, profile));
-      this.keep({ id, ...profile }, resets);
+      this.keep({ id, ...profile }, isLatest());
     });
   }
 
@@ -130,10 +157,9 @@ export class VehicleProfiles {
     const profile = this.withName(picked.name);
     if (!profile) return;
 
-    const resets = this.resets;
-    await this.run('update', picked.id, this.couldNotSave(profile.name), async () => {
+    await this.run('update', picked.id, this.couldNotSave(profile.name), async (isLatest) => {
       await firstValueFrom(this.http.put(`${PROFILES_URL}/${picked.id}`, profile));
-      this.keep({ id: picked.id, ...profile }, resets);
+      this.keep({ id: picked.id, ...profile }, isLatest());
     });
   }
 
@@ -155,22 +181,23 @@ export class VehicleProfiles {
     action: 'pick' | 'create' | 'update' | 'delete',
     id: number | undefined,
     failure: string,
-    request: () => Promise<void>,
+    request: (isLatest: () => boolean) => Promise<void>,
   ) {
+    const number = ++this.latest;
+    const isLatest = () => number === this.latest;
     this.busy.set(action);
     this.failure.set('');
     this.justSaved.set(false);
     try {
-      await request();
+      await request(isLatest);
     } catch (error) {
       const gone = error instanceof HttpErrorResponse && error.status === 404;
-      if (!gone || id === undefined) {
+      const deleted = gone && id !== undefined;
+      if (deleted) this.forget(id);
+      if (!isLatest()) return;
+      if (!deleted) {
         this.failure.set(failure);
-        return;
-      }
-      this.forget(id);
-      // Deleting it again is no failure.
-      if (action === 'pick') {
+      } else if (action === 'pick') {
         this.failure.set('That Vehicle profile no longer exists. It was deleted somewhere else.');
       } else if (action === 'update') {
         this.failure.set(
@@ -178,8 +205,12 @@ export class VehicleProfiles {
             'Your entries are still here: choose “Save as new” to save them.',
         );
       }
+      // Deleting it again is no failure.
     } finally {
-      this.busy.set(undefined);
+      if (isLatest()) {
+        this.busy.set(undefined);
+        if (action === 'pick') this.showPicked();
+      }
     }
   }
 
@@ -217,10 +248,19 @@ export class VehicleProfiles {
     this.fill.emit(this.saved());
   }
 
-  private keep(profile: VehicleProfile, resets: number) {
-    const { id, name } = profile;
+  /** Undoes a choice that did not end up in the form. */
+  private showPicked() {
+    const picker = this.picker()?.nativeElement;
+    if (picker) picker.value = String(this.picked()?.id ?? '');
+  }
+
+  private listAs({ id, name }: ProfileSummary) {
     this.list.value.update((list) => [...(list ?? []).filter((p) => p.id !== id), { id, name }]);
-    if (resets !== this.resets) return;
+  }
+
+  private keep(profile: VehicleProfile, isLatest: boolean) {
+    this.listAs(profile);
+    if (!isLatest) return;
     this.picked.set(profile);
     this.justSaved.set(true);
   }
@@ -229,7 +269,7 @@ export class VehicleProfiles {
     this.list.value.update((list) => list?.filter((profile) => profile.id !== id));
     if (this.picked()?.id !== id) return;
     this.picked.set(undefined);
-    // The focused button is about to be disabled.
-    this.picker()?.nativeElement.focus();
+    // "Update" and "Delete" are about to be disabled, which would lose their focus.
+    if (this.element.querySelector('.needs-picked:focus')) this.picker()?.nativeElement.focus();
   }
 }

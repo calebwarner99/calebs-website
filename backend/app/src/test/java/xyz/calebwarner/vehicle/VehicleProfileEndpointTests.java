@@ -161,9 +161,33 @@ class VehicleProfileEndpointTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"\"\"", "\"  \"", "null"})
+    @ValueSource(strings = {"\"\"", "\"  \"", "null", "\"\\u00a0\\u00a0\"", "\"\\u200b\"", "\"\\u0000\""})
     void rejectsAProfileWithoutAName(String name) throws Exception {
         expectRejected(SAMPLE.replace("\"Sample profile\"", name));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Sample profile", "Sample Owner", "SAMPLEVIN"})
+    void rejectsTextThatCannotBeStored(String text) throws Exception {
+        expectRejected(SAMPLE.replace(text, text + "\\u0000"));
+    }
+
+    @Test
+    void acceptsAnyOtherText() throws Exception {
+        String body = SAMPLE
+                .replace("Sample profile", "\\u00a0É 車 \uD83D\uDE97")
+                .replace("1 Example Street", "Two\\nlines\\u200b");
+
+        mvc.perform(get(PROFILE, create(body))).andExpect(content().json(body));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"abc", "1.5", "99999999999999999999"})
+    void rejectsAMalformedId(String id) throws Exception {
+        mvc.perform(get(PROFILE, id)).andExpect(status().isBadRequest());
+        mvc.perform(put(PROFILE, id).contentType(MediaType.APPLICATION_JSON).content(SAMPLE))
+                .andExpect(status().isBadRequest());
+        mvc.perform(delete(PROFILE, id)).andExpect(status().isBadRequest());
     }
 
     private void expectRejected(String body) throws Exception {

@@ -1,11 +1,11 @@
 package xyz.calebwarner.vehicle;
 
-import jakarta.validation.constraints.NotNull;
+import xyz.calebwarner.text.StorableText;
 
 public record OwnerFields(
-        @NotNull String name,
-        @NotNull String address1,
-        @NotNull String address2,
-        @NotNull String phone,
-        @NotNull String email) {
+        @StorableText String name,
+        @StorableText String address1,
+        @StorableText String address2,
+        @StorableText String phone,
+        @StorableText String email) {
 }

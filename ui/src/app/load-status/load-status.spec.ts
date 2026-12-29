@@ -54,8 +54,16 @@ describe('LoadStatus', () => {
     TestBed.tick();
 
     expect(page.querySelector('[role="alert"]')!.textContent).toContain('Could not load the Puns.');
+    // Focusing needs the page to be in the document.
+    document.body.append(page);
+    page.querySelector('button')!.focus();
     page.querySelector('button')!.click();
     expect(reload).toHaveBeenCalledOnce();
+
+    isLoading.set(true);
+    TestBed.tick();
+    expect(document.activeElement).toBe(page);
+    page.remove();
   });
 
   it('leaves no timer behind', () => {

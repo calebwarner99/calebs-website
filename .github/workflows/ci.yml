@@ -72,6 +72,7 @@ jobs:
       - run: npx tsc
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test
+      - run: npx playwright test --config playwright.production.config.ts
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

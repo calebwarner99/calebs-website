@@ -1,11 +1,11 @@
 package xyz.calebwarner.vehicle;
 
-import jakarta.validation.constraints.NotNull;
+import xyz.calebwarner.text.StorableText;
 
 public record VehicleFields(
-        @NotNull String make,
-        @NotNull String model,
-        @NotNull String year,
-        @NotNull String licensePlate,
-        @NotNull String vin) {
+        @StorableText String make,
+        @StorableText String model,
+        @StorableText String year,
+        @StorableText String licensePlate,
+        @StorableText String vin) {
 }

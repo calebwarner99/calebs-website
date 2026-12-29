@@ -302,7 +302,8 @@ describe('Vehicle profiles', () => {
       await choose(SEDAN.name);
       const cleared = backend.expectOne(`${URL}/1`);
       await click('Clear form');
-      await reply(cleared, SEDAN);
+      expect(cleared.cancelled).toBe(true);
+      expect(button('Save as new').getAttribute('aria-disabled')).toBe('false');
       expect(entered()).toEqual(BLANK);
       expect(pickedName()).toBe('None');
 
@@ -310,9 +311,58 @@ describe('Vehicle profiles', () => {
       await choose(SEDAN.name);
       const left = backend.expectOne(`${URL}/1`);
       await TestBed.inject(Router).navigateByUrl('/punsite');
-      confirm.mockClear();
-      await reply(left, SEDAN);
+      expect(left.cancelled).toBe(true);
+    });
+
+    it('says that the server is waking up while it waits, with the buttons unavailable', async () => {
+      await open();
+      await pick(TRUCK);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms).then(() => TestBed.tick());
+      picker().value = '1';
+      picker().dispatchEvent(new Event('change'));
+      await wait(100);
+      expect(page.querySelector('.picker')!.textContent).toContain('Loading…');
+      expect(picker().getAttribute('aria-disabled')).toBe('false');
+      for (const label of ['Save as new', 'Update', 'Delete']) {
+        expect(button(label).getAttribute('aria-disabled')).toBe('true');
+      }
+      await wait(3000);
+      expect(page.querySelector('.picker')!.textContent).toContain('Waking the server up');
+      vi.useRealTimers();
+
+      await reply(backend.expectOne(`${URL}/1`), SEDAN);
+      expect(page.querySelector('.picker')!.textContent).not.toContain('Waking');
+      expect(button('Update').getAttribute('aria-disabled')).toBe('false');
+    });
+
+    it('lets the latest pick win', async () => {
+      await open();
+      await choose(SEDAN.name);
+      const first = backend.expectOne(`${URL}/1`);
+      // Still shown, so that the next arrow key goes on from it.
+      expect(pickedName()).toBe('Sample sedan');
+      await choose(TRUCK.name);
+      expect(first.cancelled).toBe(true);
+      await reply(backend.expectOne(`${URL}/2`), TRUCK);
+      expect(entered()).toEqual(fieldsOf(TRUCK));
+
+      await type('VIN', 'TYPED');
+      await choose(SEDAN.name);
+      const second = backend.expectOne(`${URL}/1`);
+      await choose(TRUCK.name);
+      expect(second.cancelled).toBe(true);
+      expect(field('VIN').value).toBe('TYPED');
+      expect(button('Update').getAttribute('aria-disabled')).toBe('false');
       expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it('lists the name that a profile was given in another tab', async () => {
+      await open();
+      await choose(SEDAN.name);
+      await reply(backend.expectOne(`${URL}/1`), { ...SEDAN, name: 'Zebra sedan' });
+      expect(options()).toEqual(['None', 'Sample truck', 'Zebra sedan']);
+      expect(pickedName()).toBe('Zebra sedan');
     });
   });
 
@@ -425,6 +475,32 @@ describe('Vehicle profiles', () => {
     });
   });
 
+  it.each([500, 404])(
+    'says nothing of a write that fails with %i after Clear form',
+    async (code) => {
+      await open();
+      await pick(SEDAN);
+      await click('Update');
+      const update = backend.expectOne(`${URL}/1`);
+      await click('Clear form');
+      expect(button('Save as new').getAttribute('aria-disabled')).toBe('false');
+
+      // It neither ends nor changes what is started meanwhile.
+      await click('Save as new');
+      expect(failure()).toContain('needs a name');
+      await type('Make', 'Sample Make');
+      await click('Save as new');
+      const create = backend.expectOne({ method: 'POST', url: URL });
+      await fail(update, code);
+      expect(failure()).toBeUndefined();
+      expect(button('Save as new').getAttribute('aria-disabled')).toBe('true');
+      expect(options().includes('Sample sedan')).toBe(code !== 404);
+
+      await reply(create, { id: 3 });
+      expect(pickedName()).toBe('Sample Make');
+    },
+  );
+
   describe('Update', () => {
     it('saves the entries and the name, and nothing before it is pressed', async () => {
       await open();
@@ -472,6 +548,7 @@ describe('Vehicle profiles', () => {
     it('offers to save as new when the profile was deleted in another tab', async () => {
       await open();
       await pick(SEDAN);
+      button('Update').focus();
       await click('Update');
       await fail(backend.expectOne(`${URL}/1`), 404);
       expect(failure()).toContain('choose “Save as new”');
@@ -493,6 +570,7 @@ describe('Vehicle profiles', () => {
       backend.expectNone(() => true);
 
       confirm.mockReturnValue(true);
+      button('Delete').focus();
       await click('Delete');
       expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining('“Sample sedan”'));
       await reply(backend.expectOne({ method: 'DELETE', url: `${URL}/1` }));
@@ -502,6 +580,16 @@ describe('Vehicle profiles', () => {
       expect(document.activeElement).toBe(picker());
       // They are saved nowhere now.
       expect(warnsOnClose()).toBe(true);
+    });
+
+    it('leaves the focus where the user moved it meanwhile', async () => {
+      await open();
+      await pick(SEDAN);
+      button('Delete').focus();
+      await click('Delete');
+      field('Odometer').focus();
+      await reply(backend.expectOne(`${URL}/1`));
+      expect(document.activeElement).toBe(field('Odometer'));
     });
 
     it('says so when it fails', async () => {
