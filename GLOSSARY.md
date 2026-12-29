@@ -70,6 +70,10 @@ _Avoid_: budget
 The amount spent in a bucket over a review's months.
 _Avoid_: spent
 
+**CSV mapping**:
+What a user chose for a name in a CSV that no bucket has: the bucket it goes to, or to ignore it. It is remembered across reviews.
+_Avoid_: rule, alias
+
 **Checklist**:
 A step listing reminders to tick off. A review can have several, each with its own title.
 _Avoid_: todo, to-do list

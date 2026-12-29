@@ -68,7 +68,7 @@
   </div>
 }
 
-<p role="status">{{ notice() }}</p>
+<p role="status" [class.block]="notice()">{{ notice() }}</p>
 @if (failure()) {
   <p class="notification is-danger" id="failure" role="alert">{{ failure() }}</p>
 }
@@ -81,6 +81,14 @@
     [review]="review()!"
     (edited)="editSteps($event)"
     (started)="keepNames()"
+  />
+} @else if (form() === 'csv') {
+  <app-csv-preview
+    class="review"
+    [contents]="csv()!"
+    [buckets]="shown()!.buckets"
+    (accepted)="acceptCsv($event)"
+    (cancelled)="closeForm()"
   />
 } @else if (form(); as kind) {
   <app-review-form
@@ -113,7 +121,12 @@
         }
       </ol>
     </nav>
-    <div class="column">
+    <div
+      #drop="appFileDrop"
+      class="column"
+      [appFileDrop]="step()?.kind === 'BUCKETS'"
+      (filesDropped)="csvImport()?.open($event)"
+    >
       @if (step(); as step) {
         <!-- So that no field is reused for another Step, with what is typed in it. -->
         @for (screen of [step]; track screen.key) {
@@ -137,6 +150,11 @@
                   [buckets]="review.buckets"
                   [months]="review"
                   (changed)="editActual($event)"
+                />
+                <app-csv-import
+                  [class.dragging]="drop.dragging()"
+                  [choices]="csvChoices"
+                  (read)="openCsv($event)"
                 />
               }
               @case ('CHECKLIST') {
@@ -232,8 +250,24 @@
             </button>
           }
         </div>
+      } @else if (csvChoices.failed()) {
+        <div class="notification is-danger" role="alert">
+          <p>
+            Couldn’t save your choices for the names in the CSV, for the next time. The Actuals are
+            not affected.
+          </p>
+          <button
+            type="button"
+            class="button"
+            [class.is-loading]="csvChoices.saving()"
+            [attr.aria-disabled]="csvChoices.saving()"
+            (click)="retry()"
+          >
+            Retry
+          </button>
+        </div>
       } @else {
-        <p role="status">{{ autosave.upToDate() ? 'Saved' : 'Saving…' }}</p>
+        <p role="status">{{ saved() ? 'Saved' : 'Saving…' }}</p>
       }
     }
   </div>

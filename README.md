@@ -105,11 +105,21 @@ Local mode is for saving private data on your own machine, with no sign-in ([why
 | Requests with a `Host` other than this machine | Accepted | Rejected (403) |
 | Database on another machine | Accepted | Backend refuses to start |
 
-Private data saved so far: Reviews, Vehicle profiles, and each user's own Workouts. Code for private data copies their shape: `@LocalOnly` controllers get the user from `CurrentUser`, and every query checks that user. Workouts are read at a public path, `/workout/workouts`, which returns only built-in ones with local mode off. They are saved at a local-only one, `/workout/my-workouts`.
+Private data saved so far: Reviews, CSV mappings, Vehicle profiles, and each user's own Workouts. Code for private data copies their shape: `@LocalOnly` controllers get the user from `CurrentUser`, and every query checks that user. Workouts are read at a public path, `/workout/workouts`, which returns only built-in ones with local mode off. They are saved at a local-only one, `/workout/my-workouts`.
 
 The UI does not ask the backend which mode it is in: `savingAvailable` in `ui/src/environments/` is on for development and E2E, and off for production.
 
 Finance Review works on the public Site too, but keeps Reviews only in the tab's memory: nothing is sent, and leaving loses them. In local mode it saves by itself about a second after a change, or when a field is left. Amounts travel as text, such as `"1234.50"`, because JavaScript's numbers can't hold every cent. An amount or name that is not valid is not saved: the one from before stays, and a new entry is left out until it has a name.
+
+The Buckets Step imports spending from a CSV. The browser reads the file, which is never sent or stored in either mode: only the totals are kept once they are accepted. What was chosen for names that no Bucket has is remembered for each user, across Reviews, through `GET` and `PUT /finance/csv-mappings`. That `PUT` adds or replaces the mappings it is given, and keeps the others.
+
+| | What the CSV import takes |
+|---|---|
+| Columns | Headers Amount, and Bucket or Category, in any case. A file with only one of the two is refused. With neither: columns 3 and 4, or 1 and 2 if there are fewer than four |
+| Separator | Commas only. A file with semicolons or tabs is refused |
+| Encoding | UTF-8, UTF-16 with a byte order mark, or else Windows-1252, as Excel saves "CSV (Comma delimited)" |
+| Amounts | Such as `1234.5`, `$1,234.50`, `-$5`, `$-5` and `($5.00)`, which is negative. A row with anything else is skipped, and listed |
+| Limits | 2 MB, 20,000 rows and 200 different names |
 
 ### Backups
 

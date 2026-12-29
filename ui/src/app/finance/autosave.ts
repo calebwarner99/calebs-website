@@ -24,6 +24,8 @@ export class Autosave {
 
   private timer: ReturnType<typeof setTimeout> | undefined;
   private running: Promise<void> | undefined;
+  /** Whether `running` still takes up changes. It resolves a little after that ends. */
+  private active = false;
   private paused = false;
   private stopped = false;
 
@@ -56,9 +58,7 @@ export class Autosave {
   /** Saves everything, also what changes meanwhile. Returns whether that worked. */
   async flush(): Promise<boolean> {
     this.cancelTimer();
-    if (!this.stopped) {
-      this.running ??= this.saveAll().finally(() => (this.running = undefined));
-    }
+    if (!this.stopped && !this.active) this.running = this.saveAll();
     await this.running;
     return this.upToDate();
   }
@@ -101,25 +101,31 @@ export class Autosave {
   }
 
   private async saveAll() {
-    while (!this.paused && this.problem() !== 'gone' && !this.upToDate()) {
-      const review = this.review()!;
-      const id = this.id();
-      this.saving.set(true);
-      // Even a request that fails may have gone through.
-      this.saved.set(undefined);
-      try {
-        if (id === undefined) this.id.set(await this.storage.create(review));
-        else await this.storage.update(id, review);
-        this.saved.set(contentOf(review));
-        this.problem.set(undefined);
-      } catch (error) {
-        if (id !== undefined && isNotFound(error)) this.problem.set('gone');
-        else this.problem.set(isRejected(error) ? 'rejected' : 'failed');
-        // What was refused may have been corrected meanwhile. The same content is never sent again here.
-        if (this.problem() !== 'rejected' || contentOf(this.review()) === contentOf(review)) return;
-      } finally {
-        this.saving.set(false);
+    this.active = true;
+    try {
+      while (!this.paused && this.problem() !== 'gone' && !this.upToDate()) {
+        const review = this.review()!;
+        const id = this.id();
+        this.saving.set(true);
+        // Even a request that fails may have gone through.
+        this.saved.set(undefined);
+        try {
+          if (id === undefined) this.id.set(await this.storage.create(review));
+          else await this.storage.update(id, review);
+          this.saved.set(contentOf(review));
+          this.problem.set(undefined);
+        } catch (error) {
+          if (id !== undefined && isNotFound(error)) this.problem.set('gone');
+          else this.problem.set(isRejected(error) ? 'rejected' : 'failed');
+          // What was refused may have been corrected meanwhile. The same content is never sent again here.
+          if (this.problem() !== 'rejected' || contentOf(this.review()) === contentOf(review))
+            return;
+        } finally {
+          this.saving.set(false);
+        }
       }
+    } finally {
+      this.active = false;
     }
   }
 }

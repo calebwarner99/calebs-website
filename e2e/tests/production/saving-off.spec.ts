@@ -85,6 +85,20 @@ test('Finance Review sends nothing that is entered, and says so', async ({ page 
   await page.getByLabel('Savings').fill('1234.56');
   await button('Net Worth').click();
   await expect(page.getByText('$1,235')).toHaveCount(2);
+  await button('Buckets').click();
+  const spending = Buffer.from('Amount,Category\n12.34,Gas\n5,Sample transfers');
+  const chooseCsv = () =>
+    page
+      .getByLabel('Choose a CSV')
+      .setInputFiles({ name: 'spending.csv', mimeType: 'text/csv', buffer: spending });
+  await chooseCsv();
+  const decision = page.getByLabel('Sample transfers (');
+  await decision.selectOption('Ignore');
+  await button('Accept').click();
+  await expect(page.getByLabel('Actual for Gas')).toHaveValue('$12');
+  await chooseCsv();
+  await expect(decision.locator('option:checked')).toHaveText('Ignore');
+  await button('Go back').click();
   await button('Notes').click();
   await page.getByRole('textbox', { name: 'Notes' }).fill('Sample note');
   await button('Edit Steps').click();

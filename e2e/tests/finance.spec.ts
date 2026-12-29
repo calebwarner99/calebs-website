@@ -1,6 +1,8 @@
 import { expect, Page, test } from '@playwright/test';
+import { writeFileSync } from 'node:fs';
 
 const REVIEWS = 'http://localhost:8081/finance/reviews';
+const MAPPINGS = 'http://localhost:8081/finance/csv-mappings';
 
 // The Applet opens the Review that was edited last, whichever test did that. So everything that saves
 // Reviews is in this file, whose tests run one after another, and each starts without any.
@@ -408,4 +410,127 @@ test('keeps the place on Edit Steps when Retry works', async ({ page }) => {
   await expect(saved(page)).toBeVisible();
   await expect(button(page, 'Done')).toBeFocused();
   expect(await place()).toBe(before);
+});
+
+/** Made up. "Sample shop" is only in the file, to find out whether that is sent. */
+const SPENDING =
+  '\ufeffDate,Description,Amount,Category\r\n' +
+  '2026-01-02,Sample shop,"$1,234.50",groceries\r\n' +
+  '2026-01-03,"Sample shop, ""second""\r\nfloor",20.25,Groceries\r\n' +
+  '2026-01-04,Sample shop,-4.75,Groceries\r\n' +
+  '2026-01-05,Sample shop,about 5,Gas\r\n' +
+  '2026-01-06,Sample shop,30.10,E2E dining\r\n' +
+  '2026-01-07,Sample shop,500,E2E transfers\r\n' +
+  '2026-01-08,Sample shop,12.34,E2E pets\r\n';
+
+const decision = (page: Page, name: string) => page.getByLabel(`${name} (`);
+
+test('imports a CSV, and remembers the choices for the next Review', async ({ page }, testInfo) => {
+  const file = testInfo.outputPath('spending.csv');
+  writeFileSync(file, SPENDING);
+  const sent: string[] = [];
+  page.on('request', (request) => sent.push(request.url() + (request.postData() ?? '')));
+  await openNew(page);
+  await step(page, 'Buckets').click();
+  await page.getByLabel('Actual for Merchandise').fill('7');
+
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByLabel('Choose a CSV').focus();
+  await page.keyboard.press('Enter');
+  await (await chooser).setFiles(file);
+  await expect(page.getByRole('heading', { name: 'Import “spending.csv”' })).toBeFocused();
+  await expect(page.getByText('Row 5: “about 5” is not a usable amount')).toBeVisible();
+  await expect(button(page, 'Accept')).toBeDisabled();
+  await page.keyboard.press('Tab');
+  await expect(decision(page, 'E2E dining')).toBeFocused();
+  await decision(page, 'E2E dining').selectOption('Restaurants');
+  await decision(page, 'E2E transfers').selectOption('Ignore');
+  await decision(page, 'E2E pets').selectOption('Add as new');
+  await button(page, 'Accept').click();
+
+  await expect(page.getByRole('heading', { name: 'Buckets', exact: true })).toBeFocused();
+  await expect(page.getByLabel('Actual for Groceries')).toHaveValue('$1,250');
+  await expect(saved(page)).toBeVisible();
+  const actuals = async () =>
+    (await stored(page)).buckets.map((bucket: { name: string; actual: string }) => [
+      bucket.name,
+      bucket.actual,
+    ]);
+  expect(await actuals()).toEqual([
+    ['Groceries', '1250.00'],
+    ['Gas', '0.00'],
+    ['Restaurants', '30.10'],
+    ['Merchandise', '0.00'],
+    ['E2E pets', '12.34'],
+  ]);
+  const mappings = await (await page.request.get(MAPPINGS)).json();
+  expect(mappings).toEqual([
+    { csvName: 'e2e dining', bucket: 'Restaurants' },
+    { csvName: 'e2e pets', bucket: 'E2E pets' },
+    { csvName: 'e2e transfers', bucket: null },
+  ]);
+  await page.getByLabel('Actual for Gas').fill('5');
+  await expect(saved(page)).toBeVisible();
+  expect((await actuals())[1]).toEqual(['Gas', '5.00']);
+
+  await button(page, 'New Review').click();
+  await create(page, '2026-03', '2026-03');
+  await step(page, 'Buckets').click();
+  await page.getByLabel('Choose a CSV').setInputFiles(file);
+  await expect(decision(page, 'E2E dining').locator('option:checked')).toHaveText('Restaurants');
+  await expect(decision(page, 'E2E transfers').locator('option:checked')).toHaveText('Ignore');
+  await expect(decision(page, 'E2E pets')).toHaveCount(0);
+  await expect(button(page, 'Accept')).toBeEnabled();
+  await button(page, 'Go back').click();
+  await expect(page.getByLabel('Choose a CSV')).toBeFocused();
+  await expect(page.getByLabel('Actual for Groceries')).toHaveValue('');
+
+  expect(sent.filter((request) => request.includes('E2E pets')).length).toBeGreaterThan(0);
+  expect(sent.filter((request) => /Sample shop|about 5/.test(request))).toEqual([]);
+});
+
+test('takes a dropped CSV, and stays on the page when one is dropped beside the Step', async ({
+  page,
+}) => {
+  await openNew(page);
+  await step(page, 'Buckets').click();
+  const drop = async (selector: string) => {
+    const dataTransfer = await page.evaluateHandle((text) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([text], 'dropped.csv', { type: 'text/csv' }));
+      return transfer;
+    }, SPENDING);
+    const target = page.locator(selector);
+    await target.dispatchEvent('dragover', { dataTransfer });
+    return target.evaluate(
+      (element, transfer) =>
+        !element.dispatchEvent(
+          new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }),
+        ),
+      dataTransfer,
+    );
+  };
+  // Whether the page took it. If not, the browser opens the file.
+  expect(await drop('h1')).toBe(true);
+  await expect(page.getByRole('heading', { name: 'Buckets', exact: true })).toBeVisible();
+  expect(await drop('app-buckets-table')).toBe(true);
+  await expect(page.getByRole('heading', { name: 'Import “dropped.csv”' })).toBeFocused();
+});
+
+test('shows thousands of skipped rows on a phone, without a long wait', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await openNew(page);
+  await step(page, 'Buckets').click();
+  const rows = Array.from({ length: 19_998 }, (_, i) => `${'x'.repeat(60)}${i},Gas`);
+  const buffer = Buffer.from(['Amount,Bucket', '5,' + 'y'.repeat(150), ...rows].join('\n'));
+  const files = { name: `${'z'.repeat(100)}.csv`, mimeType: 'text/csv', buffer };
+  const start = Date.now();
+  await page.getByLabel('Choose a CSV').setInputFiles(files);
+  await expect(page.getByText('19998 rows are skipped')).toBeVisible();
+  const took = Date.now() - start;
+  expect(took).toBeLessThan(5000);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  await button(page, 'Show more skipped rows (19798 left)').click();
+  await expect(page.getByText('Row 203:')).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });

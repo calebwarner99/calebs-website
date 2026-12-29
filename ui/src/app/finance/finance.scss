@@ -94,7 +94,7 @@ ol {
 // Room for what is stuck to the bottom, when moving through fields by keyboard.
 .review {
   :is(button, h2),
-  ::ng-deep :is(button, input, textarea) {
+  ::ng-deep :is(button, input, li, select, textarea) {
     scroll-margin-block: 1rem 12rem;
   }
 

@@ -5,23 +5,14 @@ import {
   inject,
   Injector,
   model,
-  signal,
   viewChild,
 } from '@angular/core';
+import { FileDrop } from '../../file-drop';
 import { formatSize, rejection } from '../attachment-file';
-
-const hasFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files');
 
 /** Lists the Attachments, and adds files that are picked or dropped on it. */
 @Component({
-  host: {
-    '(dragover)': 'dragOver($event)',
-    '(dragleave)': 'dragLeave($event)',
-    '(drop)': 'drop($event)',
-    '(window:dragover)': 'refuse($event)',
-    '(window:drop)': 'refuse($event)',
-    '[class.dragging]': 'dragging()',
-  },
+  hostDirectives: [FileDrop],
   selector: 'app-attachments',
   styleUrl: './attachments.scss',
   templateUrl: './attachments.html',
@@ -35,41 +26,19 @@ export class Attachments {
   /** Why files were not added the last time. */
   readonly rejections = model.required<readonly string[]>();
 
-  protected readonly dragging = signal(false);
   protected readonly formatSize = formatSize;
 
   /** The files are read one lot at a time, to keep their order. */
   private adding = Promise.resolve();
 
+  constructor() {
+    inject(FileDrop).filesDropped.subscribe((files) => this.add(files));
+  }
+
   protected pick(input: HTMLInputElement) {
     this.add([...input.files!]);
     // Or picking the same file again, after removing it, would do nothing.
     input.value = '';
-  }
-
-  protected dragOver(event: DragEvent) {
-    if (!hasFiles(event)) return;
-    event.preventDefault();
-    this.dragging.set(true);
-  }
-
-  protected dragLeave(event: DragEvent) {
-    // Moving onto something within it is not leaving.
-    if (!this.element.contains(event.relatedTarget as Node | null)) this.dragging.set(false);
-  }
-
-  protected drop(event: DragEvent) {
-    this.dragging.set(false);
-    if (!hasFiles(event)) return;
-    event.preventDefault();
-    this.add([...event.dataTransfer!.files]);
-  }
-
-  /** A file dropped beside the drop area would replace the page. */
-  protected refuse(event: DragEvent) {
-    if (event.defaultPrevented || !hasFiles(event)) return;
-    event.preventDefault();
-    event.dataTransfer!.dropEffect = 'none';
   }
 
   private add(files: File[]) {

@@ -28,9 +28,12 @@ export function parseAmount(text: string): Amount | undefined {
   return typed?.tooLarge ? undefined : typed?.amount;
 }
 
+/** Whether it would be an amount if it were smaller. */
+export const isOverLimit = (text: string) => !!read(text)?.tooLarge;
+
 /** What to say about an amount that can't be used. */
 export function explainInvalid(text: string): string {
-  return read(text)?.tooLarge
+  return isOverLimit(text)
     ? `That is too large. Use at most ${MAX_WHOLE_DIGITS} digits before the cents.`
     : 'Enter an amount such as 1234.56 or -20.';
 }
@@ -43,6 +46,17 @@ export function isUnfinished(text: string): boolean {
 /** A blank amount counts as zero. */
 export function inCents(amount: Amount): bigint {
   return BigInt((amount ?? '0').replace('.', ''));
+}
+
+/** The other way around. */
+export function toAmount(cents: bigint): string {
+  const digits = String(cents < 0n ? -cents : cents).padStart(3, '0');
+  return `${cents < 0n ? '-' : ''}${digits.slice(0, -2)}.${digits.slice(-2)}`;
+}
+
+/** Whether the database can't hold it. */
+export function isTooLarge(cents: bigint): boolean {
+  return parseAmount(toAmount(cents)) === undefined;
 }
 
 export function totalOf(amounts: Amount[]): bigint {
