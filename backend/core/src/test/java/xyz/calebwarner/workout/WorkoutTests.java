@@ -20,7 +20,7 @@ class WorkoutTests {
     @ValueSource(strings = {"", "   "})
     void needsAName(String name) {
         assertThatIllegalArgumentException()
-                .isThrownBy(() -> new Workout(1, name, List.of(PLANK)))
+                .isThrownBy(() -> new Workout(name, List.of(PLANK)))
                 .withMessage("A Workout needs a name");
     }
 
@@ -28,14 +28,14 @@ class WorkoutTests {
     @NullAndEmptySource
     void needsAtLeastOneExercise(List<Exercise> exercises) {
         assertThatIllegalArgumentException()
-                .isThrownBy(() -> new Workout(1, "Abs", exercises))
+                .isThrownBy(() -> new Workout("Abs", exercises))
                 .withMessage("A Workout needs at least one Exercise");
     }
 
     @Test
     void keepsItsOwnCopyOfTheExercises() {
         List<Exercise> exercises = new ArrayList<>(List.of(PLANK));
-        Workout workout = new Workout(1, "Abs", exercises);
+        Workout workout = new Workout("Abs", exercises);
 
         exercises.clear();
 

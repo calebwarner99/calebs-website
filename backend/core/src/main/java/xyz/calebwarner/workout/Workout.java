@@ -3,7 +3,7 @@ package xyz.calebwarner.workout;
 import java.util.List;
 
 /** An ordered list of Exercises done in one sitting. */
-public record Workout(long id, String name, List<Exercise> exercises) {
+public record Workout(String name, List<Exercise> exercises) {
 
     public Workout {
         if (name == null || name.isBlank()) {

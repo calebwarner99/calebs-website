@@ -4,4 +4,4 @@ The Site uses Spring Data JDBC for database access, with Flyway owning the schem
 
 ## Private data: SQL through `JdbcClient`
 
-Data that belongs to a user is read and written with SQL through `JdbcClient`, part of the same Spring support, and every statement names the user. A repository's `save()` updates by id alone, so it would change another user's row if a check before it were forgotten. Repositories are for data without a user, such as built-in workouts.
+Data that belongs to a user is read and written with SQL through `JdbcClient`, part of the same Spring support, and every statement names the user. A repository's `save()` updates by id alone, so it would change another user's row if a check before it were forgotten. Repositories are for tables that hold no user's data. The workout table does, so built-in workouts, which have no user, are read with `JdbcClient` too.
