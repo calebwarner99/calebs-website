@@ -15,7 +15,7 @@ Personal site hosting several applets behind one navbar: Finance Review, Vehicle
 | UI language | TypeScript 6, RxJS 7 |
 | UI look and feel | Bulma, SCSS |
 | UI test and format | Vitest, jsdom, Prettier |
-| Excel (Finance Review) | xlsx, and jszip for bold and wrapped text, loaded only on export |
+| Excel (Finance Review) | Export: xlsx, and jszip for bold and wrapped text, loaded only then. Import: no library, as SheetJS reads a formula without a saved result as 0 |
 | PDF (Vehicle Report) | pdfmake, and pdf-lib for Attachments, loaded only when a Report is generated. Its fonts, Roboto and Dancing Script, are served by the Site |
 | UI packages | npm 12, Node 26 |
 | Backend starters | Spring Web MVC, Validation, Actuator |
@@ -134,6 +134,17 @@ Summary exports the Review to `<today> Finances.xlsx`. The browser makes the fil
 
 `ui/src/app/finance/excel-format.ts` describes the layout. Any change to it needs a new format version there.
 
+**New Review** also imports an exported file, which may have been changed in Excel since. The browser reads it, and shows a preview. Accept creates a new Review, and only that is sent, in local mode. The file is never sent, and no other Review changes.
+
+| | What the Excel import takes |
+|---|---|
+| Files | `.xlsx` with the current format version, on the hidden sheet |
+| Tables | Found by their headers, wherever they are on their sheet. They end at the first blank row: what is below is listed as not imported. Other columns and sheets are ignored |
+| Sheet names | Must stay as they are. A renamed or deleted sheet, or a missing table, is an error |
+| Amounts | Exact numbers, or the saved result of a formula. Text, dates, percentages and fractions of a cent are errors that name the cell: nothing is rounded |
+| Checklists and Notes | Titles come from their own sheets, so they can be renamed there. A new table or row adds a Step. A missing one is an error |
+| Limits | 5 MB, 10 MB of the sheets it needs once unpacked, 200 Steps, and 2,000 Assets, Liabilities, Buckets and Checklist items |
+
 ### Backups
 
 `dev.cmd` backs up the personal database every time, before the backend starts. If it can't, it says why and stops. In local mode the backend also backs up on `POST /backups`, which Finance Review calls on export.
@@ -191,7 +202,7 @@ To get back a single deleted or broken Review, without losing what changed since
 1. Restore a backup from when the Review was still right. **Note the name of the `_before-restore` file that it prints**: that is your current data.
 2. Start the Site, open the Review and export it to Excel.
 3. Stop the Site and restore the `_before-restore` file from step 1. Do not just take the newest backup: starting the Site and exporting in step 2 made newer ones, of the old data.
-4. Start the Site and import the Excel file.
+4. Start the Site, press New Review and import the Excel file there.
 
 #### Try it without real data
 

@@ -21,8 +21,8 @@
  * as Excel opens no file without. Whether Net Worth was viewed and the Review exported is not in the file.
  *
  * Text is exact, but for names above `MAX_TEXT`, which are cut off. Excel writes characters that XML can't
- * hold as "_x000B_", and an underscore that only looks like the start of that as "_x005F_". SheetJS turns both
- * back when it reads, but makes a line break of "\r\n" into one of "\n".
+ * hold as "_x000B_", and an underscore that only looks like the start of that as "_x005F_". The import turns
+ * both back. So does SheetJS, but that makes a line break of "\r\n" into one of "\n".
  *
  * Any change to this needs a new version.
  */

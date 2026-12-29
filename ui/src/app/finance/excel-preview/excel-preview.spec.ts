@@ -867,7 +867,7 @@ describe('Excel import', () => {
         'xl/worksheets/sheet1.xml': (xml) => xml + ' '.repeat(30_000_000),
       });
       expect(file.size).toBeLessThan(100_000);
-      expect(await refusal(file)).toContain('over 20 MB once it is unpacked');
+      expect(await refusal(file)).toContain('over 10 MB once it is unpacked');
     });
 
     it('a file that is too large, or has too many Steps or entries', async () => {

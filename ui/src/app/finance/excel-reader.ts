@@ -11,7 +11,7 @@ import { UnusableFile } from './unusable-file';
 
 /** So that reading a file, and showing what is in it, takes a moment at most. */
 const MAX_MEGABYTES = 5;
-const MAX_UNPACKED_MEGABYTES = 20;
+const MAX_UNPACKED_MEGABYTES = 10;
 const MAX_STEPS = 200;
 const MAX_ENTRIES = 2000;
 /** PostgreSQL can't make sure that a longer name is there only once. */
