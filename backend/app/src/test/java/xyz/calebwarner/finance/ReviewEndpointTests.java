@@ -176,6 +176,32 @@ class ReviewEndpointTests {
         mvc.perform(get(REVIEW, untouched)).andExpect(content().json(FULL));
     }
 
+    /** Several Checklists and Notes with the same titles, whose order alone tells them apart. */
+    @Test
+    void keepsTheContentsOfEachChecklistAndNotesWhenStepsMove() throws Exception {
+        String review = """
+                {"name": "Sample", "startMonth": "2026-01", "endMonth": "2026-01", "steps": [%s, %s, %s, %s, %s],
+                 "assets": [], "liabilities": [], "buckets": []}
+                """;
+        String step = """
+                {"kind": "%s", "title": "Same", "notes": "%s", "viewed": false, "exported": false, "items": [%s]}
+                """;
+        String ticked = step.formatted("CHECKLIST", "", "{\"name\": \"Sample reminder\", \"ticked\": true}");
+        String empty = step.formatted("CHECKLIST", "", "");
+        String unticked = step.formatted("CHECKLIST", "", """
+                {"name": "Sample reminder", "ticked": false}, {"name": "Another reminder", "ticked": true}
+                """);
+        String notes = step.formatted("NOTES", "Sample note", "");
+        String otherNotes = step.formatted("NOTES", "Another note", "");
+        int id = create(review.formatted(ticked, notes, empty, unticked, otherNotes));
+
+        String moved = review.formatted(unticked, otherNotes, ticked, notes, empty);
+        update(id, moved);
+
+        mvc.perform(get(REVIEW, id))
+                .andExpect(content().json(moved.replaceFirst("\\{", "{\"id\": " + id + ","), JsonCompareMode.STRICT));
+    }
+
     @Test
     void listsTheMostRecentlyEditedFirst() throws Exception {
         mvc.perform(get(REVIEWS)).andExpect(status().isOk()).andExpect(jsonPath("$", empty()));
