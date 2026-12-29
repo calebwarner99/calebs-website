@@ -41,6 +41,11 @@ class LocalModeOffTests {
         mvc.perform(post("/workout/my-workouts")).andExpect(status().isNotFound());
         mvc.perform(put("/workout/my-workouts/1")).andExpect(status().isNotFound());
         mvc.perform(delete("/workout/my-workouts/1")).andExpect(status().isNotFound());
+        mvc.perform(get("/finance/reviews")).andExpect(status().isNotFound());
+        mvc.perform(post("/finance/reviews")).andExpect(status().isNotFound());
+        mvc.perform(get("/finance/reviews/1")).andExpect(status().isNotFound());
+        mvc.perform(put("/finance/reviews/1")).andExpect(status().isNotFound());
+        mvc.perform(delete("/finance/reviews/1")).andExpect(status().isNotFound());
     }
 
     @Test
