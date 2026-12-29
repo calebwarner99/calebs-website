@@ -115,7 +115,8 @@ export class Autosave {
       } catch (error) {
         if (id !== undefined && isNotFound(error)) this.problem.set('gone');
         else this.problem.set(isRejected(error) ? 'rejected' : 'failed');
-        return;
+        // What was refused may have been corrected meanwhile. The same content is never sent again here.
+        if (this.problem() !== 'rejected' || contentOf(this.review()) === contentOf(review)) return;
       } finally {
         this.saving.set(false);
       }

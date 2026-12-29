@@ -125,7 +125,10 @@ test('compares Actuals to Targets for all the months, also in Summary', async ({
   await page.getByLabel('Actual for Gas').fill('100.01');
   await page.getByLabel('Actual for Restaurants').fill('10');
   await page.keyboard.press('Tab');
+  await expect(saved(page)).toBeVisible();
   for (const title of ['Buckets, done', 'Summary']) {
+    // What is compared comes from the backend.
+    await page.reload();
     await step(page, title).click();
     await expect(row(page, 'Groceries')).toContainText('Within Target');
     await expect(row(page, 'Gas')).toContainText('Over Target');
@@ -305,7 +308,6 @@ test('edits the Steps by keyboard, and keeps what was filled in', async ({ page 
   await page.keyboard.type('Piggy bank');
   await button(page, 'Add Checklist').focus();
   await page.keyboard.press('Enter');
-  await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type('After');
   await button(page, 'Add Item').last().focus();
   await page.keyboard.press('Enter');
@@ -375,7 +377,11 @@ test('edits the Steps on a phone', async ({ page }) => {
   await button(page, 'Edit Buckets').click();
   await expect(nameField(page, 'Buckets')).toBeInViewport({ ratio: 1 });
   await expect(button(page, 'Done')).toBeInViewport({ ratio: 1 });
-  await row(page, 'Gas').getByRole('button', { name: 'Move up' }).click();
+  const [up, remove] = ['Move up', 'Remove'].map((name) =>
+    row(page, 'Gas').getByRole('button', { name }),
+  );
+  expect((await remove.boundingBox())!.y).toBe((await up.boundingBox())!.y);
+  await up.click();
   await target(page, 'Gas').fill('9999999999999.99');
   await nameField(page, 'Merchandise').fill('x'.repeat(150));
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
@@ -386,4 +392,20 @@ test('edits the Steps on a phone', async ({ page }) => {
     name: 'Gas',
     target: '9999999999999.99',
   });
+});
+
+test('keeps the place on Edit Steps when Retry works', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await openNew(page);
+  await button(page, 'Edit Steps').click();
+  await page.route(`${REVIEWS}/*`, (route) => route.abort());
+  await nameField(page, 'Merchandise').fill('Pets');
+  await expect(button(page, 'Retry')).toBeVisible();
+  const place = async () => (await nameField(page, 'Pets').boundingBox())!.y;
+  const before = await place();
+  await page.unroute(`${REVIEWS}/*`);
+  await button(page, 'Retry').click();
+  await expect(saved(page)).toBeVisible();
+  await expect(button(page, 'Done')).toBeFocused();
+  expect(await place()).toBe(before);
 });

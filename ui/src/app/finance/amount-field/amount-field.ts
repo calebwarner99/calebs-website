@@ -11,8 +11,8 @@ import {
 import { AmountEntry } from '../reviews';
 
 /**
- * An amount that may be blank, and negative unless `minZero`. It shows whole dollars, and cents while it is being edited. An
- * amount that is not valid leaves the one from before in place.
+ * An amount that may be blank, and negative unless `minZero`. It shows whole dollars, and cents while it is
+ * being edited. An amount that is not valid leaves the one from before in place.
  */
 @Component({
   selector: 'app-amount-field',

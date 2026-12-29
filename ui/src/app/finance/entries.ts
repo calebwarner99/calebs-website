@@ -69,16 +69,32 @@ export function removeEntry(review: OpenReview, key: number): OpenReview {
   return changeLists(review, (list) => list.filter((entry) => !isKey(entry, key)));
 }
 
+/** The backend refuses the null character. */
+const clean = (typed: string) => typed.replaceAll('\0', '').trim();
+
 export const nameOf = (entry: Entry) => ('title' in entry ? entry.title : entry.name);
+
+/** For telling the visitor which one is meant: what is typed, else the name from before, else `unnamed`. */
+export function displayName(entry: Entry, unnamed: string): string {
+  const { typedName } = entry;
+  const typed = typedName !== undefined && isVisibleName(typedName) ? clean(typedName) : '';
+  return typed || nameOf(entry) || unnamed;
+}
+
+/** Whether it was only added, without entering anything, so that losing it is no loss. */
+export function isUntouched(entry: Entry): boolean {
+  const { amount, target, actual, invalid, invalidTarget, ticked } = entry as Partial<
+    Balance & Bucket & ChecklistItem
+  >;
+  const values = [amount, target, actual, invalid, invalidTarget, ticked];
+  return !displayName(entry, '') && values.every((value) => !value);
+}
 
 const withName = <T extends Entry>(entry: T, name: string): T => ({
   ...entry,
   ...('title' in entry ? { title: name } : { name }),
   typedName: undefined,
 });
-
-/** The backend refuses the null character. */
-const clean = (typed: string) => typed.replaceAll('\0', '').trim();
 
 /**
  * The names to use, in the order of the list. For what is typed but not valid that is the name from before,

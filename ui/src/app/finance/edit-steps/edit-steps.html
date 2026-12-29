@@ -8,7 +8,7 @@
     class="box step"
     role="group"
     tabindex="-1"
-    [attr.aria-label]="step.text"
+    [attr.aria-label]="step.name"
     [id]="'edit-' + step.key"
   >
     <app-edit-row
@@ -22,17 +22,12 @@
       (started)="started.emit()"
       (renamed)="rename(step.key, $event)"
       (moved)="move(step.key, $event)"
-      (removed)="removeStep(step.entry, step.text)"
+      (removed)="removeStep(step.entry, step.name)"
     />
     @if (step.entryName) {
       <div class="entries">
         @for (row of step.entries; track row.key; let first = $first, last = $last) {
-          <div
-            class="entry"
-            role="group"
-            [attr.aria-label]="row.text || 'New ' + step.entryName"
-            [id]="'edit-' + row.key"
-          >
+          <div class="entry" role="group" [attr.aria-label]="row.name" [id]="'edit-' + row.key">
             <app-edit-row
               [fieldId]="'edit-name-' + row.key"
               [label]="step.entryName + ' name'"
@@ -44,7 +39,7 @@
               (started)="started.emit()"
               (renamed)="rename(row.key, $event)"
               (moved)="move(row.key, $event)"
-              (removed)="removeEntry(step.entry, row.entry, row.text)"
+              (removed)="removeEntry(step.entry, row.entry, row.name)"
             >
               @if (row.bucket; as bucket) {
                 <div class="target">

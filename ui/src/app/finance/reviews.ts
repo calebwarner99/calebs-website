@@ -1,5 +1,5 @@
 import { Amount, inCents, totalOf } from './amounts';
-import { Entry, nameProblems, OpenReview, OpenStep, withUsedNames } from './entries';
+import { Entry, isUntouched, nameProblems, OpenReview, OpenStep, withUsedNames } from './entries';
 import { countMonths, MonthRange } from './months';
 
 /** An amount in a field. While what is typed there is not valid, that is kept beside the last valid amount. */
@@ -175,7 +175,8 @@ export function entriesOf(review: OpenReview, step: OpenStep) {
 
 /** What is typed but not valid, and where, as in "an amount in Assets". */
 export function invalidEntries(review: OpenReview): string[] {
-  const hasProblem = (list: Entry[]) => nameProblems(list).some((problem) => problem);
+  const hasProblem = (list: Entry[]) =>
+    nameProblems(list).some((problem, i) => problem && !isUntouched(list[i]));
   const found = hasProblem(review.steps) ? ['the title of a Step'] : [];
   for (const step of withUsedNames(review).steps) {
     // Not the Step's own items, which here lack those without a name.

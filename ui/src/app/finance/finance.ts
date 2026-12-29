@@ -282,7 +282,11 @@ export class Finance implements OnInit {
 
   protected editSteps({ change, focus }: StepsEdit) {
     this.edit(change);
-    if (focus) this.focusNow(focus);
+    if (!focus) return;
+    this.focusNow(focus);
+    // A new Step has a title already, for typing to replace.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLInputElement) focused.select();
   }
 
   protected keepNames() {
@@ -472,7 +476,9 @@ export class Finance implements OnInit {
     if (this.destroyRef.destroyed) return;
     this.changeDetector.detectChanges();
     if (document.activeElement !== document.body) return;
-    const title = this.element.querySelector('#step-title, #edit-steps-title');
-    this.focusNow(title ? `#${title.id}` : 'h1');
+    // "Done" is always in view, while the title of that long screen may be far away.
+    if (this.form() === 'steps')
+      this.element.querySelector<HTMLElement>('#done')!.focus({ preventScroll: true });
+    else this.focusNow(this.element.querySelector('#step-title') ? '#step-title' : 'h1');
   }
 }

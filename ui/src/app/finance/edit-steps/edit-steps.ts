@@ -2,6 +2,7 @@ import { Component, computed, input, output } from '@angular/core';
 import { AmountField } from '../amount-field/amount-field';
 import {
   changeEntry,
+  displayName,
   moveEntry,
   nameOf,
   nameProblems,
@@ -22,6 +23,7 @@ import {
   lossOfStep,
   OpenEntry,
   removeStep,
+  unnamedEntry,
 } from './step-edits';
 
 /** A change to whatever the Review is by then, and what gets the focus after it. */
@@ -31,11 +33,12 @@ export interface StepsEdit {
 }
 
 /** What a row shows of a Step or entry. */
-function rowsOf<T extends OpenStep | OpenEntry>(list: T[]) {
+function rowsOf<T extends OpenStep | OpenEntry>(list: T[], unnamed = '') {
   const problems = nameProblems(list);
   return list.map((entry, i) => ({
     entry,
     key: entry.key,
+    name: displayName(entry, unnamed),
     kept: nameOf(entry),
     text: entry.typedName ?? nameOf(entry),
     problem: problems[i],
@@ -63,7 +66,7 @@ export class EditSteps {
         ...row,
         label: `${KIND_NAMES[kind]} title`,
         entryName: ENTRY_NAMES[kind],
-        entries: rowsOf(entries).map((entryRow) => ({
+        entries: rowsOf(entries, unnamedEntry(kind)).map((entryRow) => ({
           ...entryRow,
           bucket: 'target' in entryRow.entry ? entryRow.entry : undefined,
         })),

@@ -1,5 +1,5 @@
 import { Amount, formatExact } from '../amounts';
-import { nameOf, nextKey, OpenReview, OpenStep, removeEntry } from '../entries';
+import { displayName, isUntouched, nextKey, OpenReview, OpenStep, removeEntry } from '../entries';
 import { emptyStep, entriesOf, hasStep, STARTING, StepKind } from '../reviews';
 
 const REPEATABLE: StepKind[] = ['CHECKLIST', 'NOTES'];
@@ -16,6 +16,8 @@ export const ENTRY_NAMES: Partial<Record<StepKind, string>> = {
   BUCKETS: 'Bucket',
   CHECKLIST: 'Item',
 };
+
+export const unnamedEntry = (kind: StepKind) => `New ${ENTRY_NAMES[kind]}`;
 
 /** Checklist and Notes, and the kinds that the Review does not have. */
 export function addableKinds(review: OpenReview): StepKind[] {
@@ -94,11 +96,11 @@ export function lossOfEntry(entry: OpenEntry): string {
 /** What is lost by removing a Step: its Notes, or its entries even without amounts. Blank if nothing. */
 export function lossOfStep(review: OpenReview, step: OpenStep): string {
   if (step.kind === 'NOTES') return step.notes.trim() && 'the text in it';
-  const entries = (entriesOf(review, step) ?? []).filter(
-    (entry) => nameOf(entry) || entry.typedName?.trim() || lossOfEntry(entry),
-  );
+  const entries = (entriesOf(review, step) ?? []).filter((entry) => !isUntouched(entry));
   if (!entries.length) return '';
-  const names = entries.map((entry) => `“${nameOf(entry) || entry.typedName}”`).join(', ');
+  const names = entries
+    .map((entry) => `“${displayName(entry, unnamedEntry(step.kind))}”`)
+    .join(', ');
   const filled = entries.some((entry) => lossOfEntry(entry));
   const what = { ASSETS: 'amounts', LIABILITIES: 'amounts', BUCKETS: 'Targets and Actuals' };
   const details = what[step.kind as keyof typeof what] ?? 'ticks';

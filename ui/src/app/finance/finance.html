@@ -199,7 +199,9 @@
   <div class="save-status">
     @if (form() === 'steps') {
       <!-- Here, as "Edit Steps" is long. -->
-      <button type="button" class="button is-primary" (click)="closeEditSteps()">Done</button>
+      <button type="button" class="button is-primary" id="done" (click)="closeEditSteps()">
+        Done
+      </button>
     }
     @if (invalid()) {
       <p class="invalid">Not valid, so not used: {{ invalid() }}.</p>

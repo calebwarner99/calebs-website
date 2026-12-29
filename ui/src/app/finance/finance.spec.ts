@@ -1072,11 +1072,16 @@ describe('Finance Review', () => {
       await settle();
     }
 
-    /** Leaves whatever has the focus. Returns what is then saved. */
-    async function save() {
+    /** Leaves whatever has the focus, which saves at once. */
+    async function leaveEditor() {
       (document.activeElement as HTMLElement).blur();
       page.querySelector('app-edit-steps')?.dispatchEvent(new Event('focusout', { bubbles: true }));
       await settle();
+    }
+
+    /** Returns what is saved after leaving whatever has the focus. */
+    async function save() {
+      await leaveEditor();
       let body: Review | undefined;
       for (;;) {
         const [put] = backend.match(({ method }) => method === 'PUT');
@@ -1291,7 +1296,7 @@ describe('Finance Review', () => {
     it('does not save a blank name, but saves the rest', async () => {
       await openEditor();
       await rename('Savings', '\u200b ');
-      expect(errorIn('\u200b ')).toBe('Enter a name. Until then, “Savings” is kept.');
+      expect(errorIn('Savings')).toBe('Enter a name. Until then, “Savings” is kept.');
       await press('Assets', 'Move down');
       await rename('Assets', '');
       const saved = await save();
@@ -1304,7 +1309,7 @@ describe('Finance Review', () => {
       expect(stepLabels().slice(0, 2)).toEqual(['Liabilities, done', 'Assets, done']);
       expect(page.querySelector('label[for=balance-1]')!.textContent).toBe('Savings');
       await click('Edit Assets');
-      const [title, , broken] = group('').querySelectorAll('input');
+      const [title, broken] = ['Assets', 'Savings'].map((name) => nameField(name));
       typeInto(title, 'Owned');
       typeInto(broken, 'Reserve');
       await settle();
@@ -1505,6 +1510,77 @@ describe('Finance Review', () => {
       expect((await save()).buckets[1].name).toBe('Fuel');
       expect(alert()).toBeUndefined();
       expect(status()).toBe('Saved');
+    });
+
+    it('saves a correction that is made while the names are being refused', async () => {
+      await openEditor();
+      await rename('Gas', 'İ');
+      await rename('Restaurants', 'i');
+      await leaveEditor();
+      const refused = request('PUT', '/1');
+      await rename('i', 'Food');
+      await leaveEditor();
+      await fail(refused, 400);
+      const corrected = request('PUT', '/1');
+      expect((corrected.request.body as Review).buckets[2].name).toBe('Food');
+      // Refused again without a change, it is not sent again.
+      await fail(corrected, 400);
+      expect(requests()).toBe(0);
+      expect(alert()).toContain('can’t tell the names of two Buckets apart');
+      await rename('İ', 'Fuel');
+      await save();
+      expect(status()).toBe('Saved');
+    });
+
+    it('calls an entry with a cleared name by the one from before', async () => {
+      await openEditor();
+      confirm.mockReturnValue(false);
+      const question = () => confirm.mock.lastCall![0];
+      await rename('Savings', '');
+      await press('Savings', 'Remove');
+      expect(question()).toContain('Remove “Savings”?');
+      await rename('Assets', ' ');
+      await press('Assets', 'Remove');
+      expect(question()).toContain('Remove “Assets”? This also deletes “Checking”, “Savings”,');
+      await press('Buckets', 'Add Bucket');
+      typeInto(target('New Bucket'), '5');
+      await settle();
+      await press('New Bucket', 'Remove');
+      expect(question()).toContain('Remove “New Bucket”?');
+      await press('Buckets', 'Remove');
+      expect(question()).toContain('“Merchandise”, “New Bucket”, with');
+      await save();
+    });
+
+    it('does not mind losing a new entry without anything in it', async () => {
+      await openEditor();
+      await press('Checklist', 'Add Item');
+      await press('Buckets', 'Add Bucket');
+      expect(await save()).toBeUndefined();
+      expect(invalid()).toBeUndefined();
+      expect(warnsOnClose()).toBe(false);
+      typeInto(target('New Bucket'), '-5');
+      await settle();
+      expect(invalid()).toContain('a name in Buckets, a Target in Buckets');
+      expect(warnsOnClose()).toBe(true);
+    });
+
+    it('selects the title of a new Step, for typing to replace', async () => {
+      await openEditor();
+      await click('Add Notes');
+      const field = nameField('Notes 2');
+      expect([field.selectionStart, field.selectionEnd]).toEqual([0, 'Notes 2'.length]);
+      await save();
+    });
+
+    it('stays in place when Retry works', async () => {
+      await openEditor();
+      await rename('Gas', 'Fuel');
+      await leaveEditor();
+      await fail(request('PUT', '/1'));
+      await click('Retry');
+      await reply(request('PUT', '/1'));
+      expect(document.activeElement).toBe(button('Done'));
     });
 
     it('works in memory with saving off, and warns before that is lost', async () => {
