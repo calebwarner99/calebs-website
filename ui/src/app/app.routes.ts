@@ -17,6 +17,7 @@ export const routes: Routes = [
   {
     path: 'workout',
     title: 'Workout Timer',
+    canDeactivate: [confirmLeaving],
     loadComponent: () => import('./workout/workout').then((m) => m.Workout),
   },
   {

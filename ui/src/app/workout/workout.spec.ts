@@ -86,7 +86,9 @@ describe('Workout Timer', () => {
   ) => respond(`${LIST_URL}/${workout.id}`, { ...workout, exercises });
 
   const button = (label: string) =>
-    [...page.querySelectorAll('button')].find((b) => b.textContent!.trim() === label);
+    [...page.querySelectorAll('button')].find(
+      (b) => (b.ariaLabel ?? b.textContent!.trim()) === label,
+    );
 
   async function click(label: string) {
     button(label)!.click();
@@ -100,27 +102,40 @@ describe('Workout Timer', () => {
     expect(page.querySelector('h1')!.textContent).toContain('Abs');
     expect(button('Start Workout')).toBeDefined();
     expect(page.textContent).toContain('Space or Enter to pause and resume');
-    expect(button('All Workouts')).toBeUndefined();
   });
-  it('lets the visitor pick from several Workouts and get back to the list', async () => {
-    await respondWithList(ABS, LEGS);
-    expect(button('Abs')).toBeDefined();
+
+  it('leads from the only Workout back to the list, and stays there', async () => {
+    await respondWithList(ABS);
+    await respondWithWorkout(ABS);
+
+    await click('All Workouts');
+    expect(page.querySelector('h1')!.textContent).toBe('Workouts');
     expect(button('Start Workout')).toBeUndefined();
 
-    await click('Legs');
+    await click('Start Abs');
+    await respondWithWorkout(ABS);
+    expect(button('Start Workout')).toBeDefined();
+  });
+
+  it('lets the visitor pick from several Workouts and get back to the list', async () => {
+    await respondWithList(ABS, LEGS);
+    expect(button('Start Abs')).toBeDefined();
+    expect(button('Start Workout')).toBeUndefined();
+
+    await click('Start Legs');
     await respondWithWorkout(LEGS);
     expect(page.querySelector('h1')!.textContent).toContain('Legs');
     expect(button('Start Workout')).toBeDefined();
 
     await click('All Workouts');
-    expect(button('Abs')).toBeDefined();
-    expect(button('Legs')).toBeDefined();
+    expect(button('Start Abs')).toBeDefined();
+    expect(button('Start Legs')).toBeDefined();
     expect(button('Start Workout')).toBeUndefined();
   });
 
   it('offers the way back to the list only from the Start screen', async () => {
     await respondWithList(ABS, LEGS);
-    await click('Legs');
+    await click('Start Legs');
     await respondWithWorkout(LEGS);
     vi.useFakeTimers();
     const clickTimer = () => {
@@ -142,7 +157,7 @@ describe('Workout Timer', () => {
     vi.useRealTimers();
   });
 
-  const loading = () => page.querySelector('[role="status"]')?.textContent;
+  const loading = () => page.querySelector('app-load-status [role="status"]')?.textContent;
 
   const fail = async (url: string) => {
     backend.expectOne(url).flush(null, { status: 500, statusText: 'Server Error' });
@@ -191,12 +206,12 @@ describe('Workout Timer', () => {
 
   it('keeps the way back to the list when the chosen Workout cannot be fetched', async () => {
     await respondWithList(ABS, LEGS);
-    await click('Legs');
+    await click('Start Legs');
     await fail(`${LIST_URL}/2`);
 
     await click('All Workouts');
 
-    expect(button('Abs')).toBeDefined();
+    expect(button('Start Abs')).toBeDefined();
     expect(page.querySelector('[role="alert"]')).toBeNull();
   });
 

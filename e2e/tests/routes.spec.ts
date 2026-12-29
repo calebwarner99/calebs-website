@@ -7,7 +7,7 @@ const APPLETS = [
   { name: 'Vehicle Report', path: '/vehicle', shows: 'Maintenance date' },
   { name: 'Punsite', path: '/punsite', shows: 'punsite works!' },
   // With one Workout its Start screen shows; with several, the list of them does.
-  { name: 'Workout Timer', path: '/workout', shows: /Start Workout|Workouts/ },
+  { name: 'Workout Timer', path: '/workout', shows: /^(Start Workout|Workouts)$/ },
 ];
 
 test('shows Home', async ({ page }) => {

@@ -1,0 +1,26 @@
+info:
+  name: POST Workout
+  type: http
+  seq: 9
+
+http:
+  method: POST
+  url: "{{base_url}}/workout/my-workouts"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "Sample Workout",
+        "exercises": [
+          { "name": "Squat", "durationSeconds": 30 },
+          { "name": "Rest", "durationSeconds": 10 }
+        ]
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -105,7 +105,7 @@ Local mode is for saving private data on your own machine, with no sign-in ([why
 | Requests with a `Host` other than this machine | Accepted | Rejected (403) |
 | Database on another machine | Accepted | Backend refuses to start |
 
-Private data saved so far: Vehicle profiles. Code for private data copies their shape: `@LocalOnly` controllers get the user from `CurrentUser`, and every query checks that user.
+Private data saved so far: Vehicle profiles, and each user's own Workouts. Code for private data copies their shape: `@LocalOnly` controllers get the user from `CurrentUser`, and every query checks that user. Workouts are read at a public path, `/workout/workouts`, which returns only built-in ones with local mode off. They are saved at a local-only one, `/workout/my-workouts`.
 
 The UI does not ask the backend which mode it is in: `savingAvailable` in `ui/src/environments/` is on for development and E2E, and off for production.
 
@@ -212,13 +212,13 @@ The backend needs PostgreSQL to start. Flyway creates and seeds the tables on st
 | `BACKUP_DIR` | Folder for encrypted backups of the personal database. See [Backups](#backups) |
 | `SPRING_DATASOURCE_URL`, `_USERNAME`, `_PASSWORD` | Override the above, e.g. for a hosted database that needs URL options |
 
-## Add a Workout
+## Add a built-in Workout
 
-There is no create screen yet. Run SQL like this, for example in `docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`. Positions set the order of the Exercises, and durations are in seconds. A Workout needs at least one Exercise, so add both in one statement:
+In local mode, you create your own Workouts in Workout Timer. A built-in Workout is one without a user: everyone sees it, and nobody can change it on the Site. To add one, run SQL like this, which leaves `user_id` empty, for example in `docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`. Positions set the order of the Exercises, and durations are in seconds. A Workout needs at least one Exercise, so add both in one statement:
 
 ```sql
 WITH new_workout AS (
-    INSERT INTO workout (name) VALUES ('Legs') RETURNING id
+    INSERT INTO workout (name) VALUES ('Legs') RETURNING id  -- no user_id: built-in
 )
 INSERT INTO exercise (workout_id, position, name, duration_seconds)
 SELECT new_workout.id, e.position, e.name, e.duration_seconds
