@@ -1,0 +1,80 @@
+<h2 class="title is-4" id="edit-steps-title" tabindex="-1">Edit Steps</h2>
+<p class="block">
+  Changes are for this Review only. A new Review starts with the Steps of the one created last.
+</p>
+
+@for (step of steps(); track step.key; let first = $first, last = $last) {
+  <div
+    class="box step"
+    role="group"
+    tabindex="-1"
+    [attr.aria-label]="step.text"
+    [id]="'edit-' + step.key"
+  >
+    <app-edit-row
+      [fieldId]="'edit-name-' + step.key"
+      [label]="step.label"
+      [text]="step.text"
+      [kept]="step.kept"
+      [problem]="step.problem"
+      [first]="first"
+      [last]="last"
+      (started)="started.emit()"
+      (renamed)="rename(step.key, $event)"
+      (moved)="move(step.key, $event)"
+      (removed)="removeStep(step.entry, step.text)"
+    />
+    @if (step.entryName) {
+      <div class="entries">
+        @for (row of step.entries; track row.key; let first = $first, last = $last) {
+          <div
+            class="entry"
+            role="group"
+            [attr.aria-label]="row.text || 'New ' + step.entryName"
+            [id]="'edit-' + row.key"
+          >
+            <app-edit-row
+              [fieldId]="'edit-name-' + row.key"
+              [label]="step.entryName + ' name'"
+              [text]="row.text"
+              [kept]="row.kept"
+              [problem]="row.problem"
+              [first]="first"
+              [last]="last"
+              (started)="started.emit()"
+              (renamed)="rename(row.key, $event)"
+              (moved)="move(row.key, $event)"
+              (removed)="removeEntry(step.entry, row.entry, row.text)"
+            >
+              @if (row.bucket; as bucket) {
+                <div class="target">
+                  <label class="label" [for]="'edit-target-' + row.key">Monthly Target</label>
+                  <app-amount-field
+                    [minZero]="true"
+                    [fieldId]="'edit-target-' + row.key"
+                    [amount]="bucket.target"
+                    [invalid]="bucket.invalidTarget"
+                    (changed)="setTarget(row.key, $event)"
+                  />
+                </div>
+              }
+            </app-edit-row>
+          </div>
+        }
+        <button type="button" class="button add" (click)="addEntry(step.entry)">
+          Add {{ step.entryName }}
+        </button>
+      </div>
+    }
+  </div>
+} @empty {
+  <p class="block">This Review has no Steps.</p>
+}
+
+<div class="buttons">
+  @for (step of addable(); track step.kind) {
+    <button type="button" class="button" [id]="'add-' + step.kind" (click)="addStep(step.kind)">
+      Add {{ step.name }}
+    </button>
+  }
+</div>

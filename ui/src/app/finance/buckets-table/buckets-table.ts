@@ -1,8 +1,9 @@
 import { Component, computed, input, output } from '@angular/core';
 import { AmountField } from '../amount-field/amount-field';
 import { formatRounded, inCents } from '../amounts';
+import { OpenReview } from '../entries';
 import { MonthRange } from '../months';
-import { AmountEntry, Bucket, reviewTarget, statusOf } from '../reviews';
+import { AmountEntry, reviewTarget, statusOf } from '../reviews';
 
 const show = (cents: bigint | undefined) => (cents === undefined ? '—' : formatRounded(cents));
 
@@ -14,11 +15,11 @@ const show = (cents: bigint | undefined) => (cents === undefined ? '—' : forma
   templateUrl: './buckets-table.html',
 })
 export class BucketsTable {
-  readonly buckets = input.required<Bucket[]>();
+  readonly buckets = input.required<OpenReview['buckets']>();
   readonly months = input.required<MonthRange>();
   readonly readonly = input(false);
   /** Not the whole list: until the next rendering the one here lacks what was just typed elsewhere. */
-  readonly changed = output<{ index: number; entry: AmountEntry }>();
+  readonly changed = output<{ key: number; entry: AmountEntry }>();
 
   protected readonly rows = computed(() =>
     this.buckets().map((bucket) => ({

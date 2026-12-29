@@ -1,9 +1,13 @@
-import { Component, input } from '@angular/core';
+import { Component, computed, input } from '@angular/core';
 import { BucketsTable } from '../buckets-table/buckets-table';
+import { OpenReview } from '../entries';
 import { NetWorth } from '../net-worth/net-worth';
-import { Review } from '../reviews';
+import { StepKind } from '../reviews';
 
-/** Everything in the Review on one screen, to look at. */
+/** The Assets and Liabilities are part of Net Worth. */
+const SHOWN: StepKind[] = ['NET_WORTH', 'BUCKETS', 'CHECKLIST', 'NOTES'];
+
+/** The other Steps of the Review on one screen in their order, to look at. */
 @Component({
   imports: [BucketsTable, NetWorth],
   selector: 'app-summary-step',
@@ -11,5 +15,9 @@ import { Review } from '../reviews';
   templateUrl: './summary-step.html',
 })
 export class SummaryStep {
-  readonly review = input.required<Review>();
+  readonly review = input.required<OpenReview>();
+
+  protected readonly steps = computed(() =>
+    this.review().steps.filter(({ kind }) => SHOWN.includes(kind)),
+  );
 }

@@ -1,4 +1,4 @@
-@for (balance of balances(); track $index; let i = $index) {
+@for (balance of balances(); track balance.key; let i = $index) {
   <div class="field">
     <label class="label" [for]="'balance-' + i">{{ balance.name }}</label>
     <div class="control">
@@ -6,7 +6,7 @@
         [fieldId]="'balance-' + i"
         [amount]="balance.amount"
         [invalid]="balance.invalid"
-        (changed)="changed.emit({ index: i, entry: $event })"
+        (changed)="changed.emit({ key: balance.key, entry: $event })"
       />
     </div>
   </div>

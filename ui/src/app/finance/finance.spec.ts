@@ -1035,6 +1035,501 @@ describe('Finance Review', () => {
     });
   });
 
+  describe('Edit Steps', () => {
+    /** The Step or entry with this name. */
+    const group = (name: string) =>
+      [...page.querySelectorAll<HTMLElement>('app-edit-steps [role=group]')].find(
+        (element) => element.ariaLabel === name,
+      )!;
+    const nameField = (name: string) => group(name).querySelector('input')!;
+    const target = (name: string) =>
+      group(name).querySelector<HTMLInputElement>('[id^=edit-target]')!;
+    const within = (name: string, label: string) =>
+      [...group(name).querySelectorAll('button')].find((b) => labelOf(b) === label)!;
+    const errorIn = (name: string) =>
+      group(name).querySelector('.help.is-danger')?.textContent?.trim();
+    const stepNames = () =>
+      [...page.querySelectorAll('app-edit-steps .step')].map((step) => step.ariaLabel);
+    const entryNames = (step: string) =>
+      [...group(step).querySelectorAll('.entry')].map((entry) => entry.ariaLabel);
+    const invalid = () => page.querySelector('.save-status .invalid')?.textContent;
+
+    async function press(name: string, label: string) {
+      within(name, label).focus();
+      within(name, label).click();
+      await settle();
+    }
+
+    /** Types at once, before the screen follows. */
+    function typeInto(field: HTMLInputElement, text: string) {
+      field.focus();
+      field.value = text;
+      field.dispatchEvent(new Event('input'));
+    }
+
+    async function rename(name: string, to: string) {
+      typeInto(nameField(name), to);
+      await settle();
+    }
+
+    /** Leaves whatever has the focus. Returns what is then saved. */
+    async function save() {
+      (document.activeElement as HTMLElement).blur();
+      page.querySelector('app-edit-steps')?.dispatchEvent(new Event('focusout', { bubbles: true }));
+      await settle();
+      let body: Review | undefined;
+      for (;;) {
+        const [put] = backend.match(({ method }) => method === 'PUT');
+        if (!put) return body!;
+        body = put.request.body as Review;
+        await reply(put);
+      }
+    }
+
+    function filled() {
+      const review = newReview(JANUARY);
+      review.assets[1].amount = '20.00';
+      review.liabilities[0].amount = '3.00';
+      review.buckets[0] = bucket('Groceries', '100.00', '50.00');
+      review.steps[4].items[1].ticked = true;
+      review.steps[5].notes = 'Sample note';
+      return review;
+    }
+
+    async function openEditor(review = filled()) {
+      await open(review);
+      await click('Edit Steps');
+    }
+
+    it('moves, renames and removes Steps, with what is in them', async () => {
+      await openEditor();
+      expect(document.activeElement).toBe(page.querySelector('h2'));
+      expect(stepNames()).toEqual([
+        'Assets',
+        'Liabilities',
+        'Net Worth',
+        'Buckets',
+        'Checklist',
+        'Notes',
+        'Summary',
+      ]);
+      expect(within('Assets', 'Move up').getAttribute('aria-disabled')).toBe('true');
+      expect(within('Summary', 'Move down').getAttribute('aria-disabled')).toBe('true');
+      await press('Assets', 'Move up');
+      await press('Checklist', 'Move up');
+      expect(document.activeElement).toBe(within('Checklist', 'Move up'));
+      await press('Checklist', 'Move up');
+      await rename('Checklist', 'Before you start');
+      await press('Net Worth', 'Remove');
+      expect(document.activeElement).toBe(within('Buckets', 'Remove'));
+      expect(confirm).not.toHaveBeenCalled();
+
+      const { steps, assets } = await save();
+      expect(steps.map(({ title }) => title)).toEqual([
+        'Assets',
+        'Liabilities',
+        'Before you start',
+        'Buckets',
+        'Notes',
+        'Summary',
+      ]);
+      expect(steps[2].items.map(({ ticked }) => ticked)).toEqual([false, true]);
+      expect(steps[4].notes).toBe('Sample note');
+      expect(assets[1]).toEqual({ name: 'Savings', amount: '20.00' });
+      expect(status()).toBe('Saved');
+      await click('Done');
+      expect(document.activeElement).toBe(button('Edit Steps'));
+      expect(stepLabels()[2]).toBe('Before you start');
+    });
+
+    it('adds Checklists and Notes, each with its own title and contents', async () => {
+      await openEditor();
+      expect(button('Add Assets')).toBeUndefined();
+      await click('Add Checklist');
+      expect(document.activeElement).toBe(nameField('Checklist 2'));
+      await rename('Checklist 2', 'After');
+      await press('After', 'Add Item');
+      expect(document.activeElement).toBe(nameField('New Item'));
+      await rename('New Item', 'Sample reminder');
+      await click('Add Notes');
+      await rename('Notes 2', 'Ideas');
+      const { steps } = await save();
+      expect(steps.slice(4).map(({ kind, title }) => `${kind} ${title}`)).toEqual([
+        'CHECKLIST Checklist',
+        'NOTES Notes',
+        'CHECKLIST After',
+        'NOTES Ideas',
+        'SUMMARY Summary',
+      ]);
+      expect(steps[4].items.length).toBe(2);
+      expect(steps[6].items).toEqual([{ name: 'Sample reminder', ticked: false }]);
+
+      await click('Done');
+      await click('Ideas');
+      const notes = page.querySelector('textarea')!;
+      notes.value = 'Another note';
+      notes.dispatchEvent(new Event('input'));
+      await click('After');
+      page.querySelector<HTMLInputElement>('[type=checkbox]')!.click();
+      const after = await save();
+      expect(after.steps.map((step) => step.notes).filter(Boolean)).toEqual([
+        'Sample note',
+        'Another note',
+      ]);
+      expect(after.steps[6].items[0].ticked).toBe(true);
+      await click('Summary');
+      expect([...page.querySelectorAll('h3')].map((h3) => h3.textContent)).toEqual([
+        'Net Worth',
+        'Buckets',
+        'Checklist',
+        'Notes',
+        'After',
+        'Ideas',
+      ]);
+    });
+
+    it('asks before removing a Step with contents, and adds it back empty in its place', async () => {
+      await openEditor();
+      confirm.mockReturnValue(false);
+      await press('Liabilities', 'Remove');
+      expect(confirm).toHaveBeenLastCalledWith(
+        'Remove “Liabilities”? This also deletes “Credit cards”, “Loans”, with their amounts, ' +
+          'from this Review only.',
+      );
+      await press('Notes', 'Remove');
+      expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining('the text in it'));
+      expect(stepNames().length).toBe(7);
+
+      confirm.mockReturnValue(true);
+      await press('Liabilities', 'Remove');
+      const removed = await save();
+      expect(removed.liabilities).toEqual([]);
+      expect(removed.assets.length).toBe(3);
+      await click('Add Liabilities');
+      expect(button('Add Liabilities')).toBeUndefined();
+      expect(stepNames().slice(0, 3)).toEqual(['Assets', 'Liabilities', 'Net Worth']);
+      const added = await save();
+      expect(added.steps[1].kind).toBe('LIABILITIES');
+      expect(added.liabilities).toEqual([]);
+    });
+
+    it('adds, renames, moves and removes entries, which keep their amounts and ticks', async () => {
+      await openEditor();
+      await press('Savings', 'Move up');
+      expect(document.activeElement).toBe(within('Savings', 'Move up'));
+      expect(within('Savings', 'Move up').getAttribute('aria-disabled')).toBe('true');
+      await rename('Savings', ' Rainy day ');
+      await press('Investments', 'Remove');
+      expect(confirm).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(within('Assets', 'Add Asset'));
+      await press('Assets', 'Add Asset');
+      await rename('New Asset', 'Piggy bank');
+      await press('Include bank statements', 'Move down');
+      await rename('Include credit card purchases', 'Sample reminder');
+      await press('Groceries', 'Move down');
+      await rename('Groceries', 'Food');
+
+      const { assets, steps, buckets } = await save();
+      expect(assets).toEqual([
+        { name: 'Rainy day', amount: '20.00' },
+        { name: 'Checking', amount: null },
+        { name: 'Piggy bank', amount: null },
+      ]);
+      expect(steps[4].items).toEqual([
+        { name: 'Sample reminder', ticked: true },
+        { name: 'Include bank statements', ticked: false },
+      ]);
+      expect(buckets.slice(0, 2)).toEqual([
+        bucket('Gas', null, null),
+        bucket('Food', '100.00', '50.00'),
+      ]);
+    });
+
+    it('asks before removing an entry with an amount, a tick or a Target', async () => {
+      await openEditor();
+      confirm.mockReturnValue(false);
+      const asked = async (name: string) => {
+        await press(name, 'Remove');
+        return confirm.mock.lastCall![0];
+      };
+      expect(await asked('Savings')).toBe(
+        'Remove “Savings”? This also deletes its amount of $20.00, from this Review only.',
+      );
+      expect(await asked('Include credit card purchases')).toContain('its tick');
+      expect(await asked('Groceries')).toContain(
+        'its monthly Target of $100.00 and its Actual of $50.00',
+      );
+      expect(entryNames('Assets')).toContain('Savings');
+      confirm.mockReturnValue(true);
+      await press('Savings', 'Remove');
+      const { assets } = await save();
+      expect(assets.map(({ name }) => name)).toEqual(['Checking', 'Investments']);
+    });
+
+    it('keeps changes apart that follow each other faster than the screen, also in a save', async () => {
+      await openEditor();
+      typeInto(nameField('Checking'), 'First');
+      within('Savings', 'Move up').click();
+      typeInto(nameField('Investments'), 'Last');
+      within('First', 'Remove').click();
+      within('Savings', 'Move down').click();
+      await settle();
+      const early = request('PUT', '/1');
+      await press('Last', 'Move down');
+      await rename('Savings', 'Second');
+      await press('Assets', 'Add Asset');
+      await rename('New Asset', 'Third');
+      await press('Last', 'Remove');
+      await reply(early);
+      const { assets } = await save();
+      expect(assets).toEqual([
+        { name: 'Second', amount: '20.00' },
+        { name: 'Third', amount: null },
+      ]);
+    });
+
+    it('does not save a blank name, but saves the rest', async () => {
+      await openEditor();
+      await rename('Savings', '\u200b ');
+      expect(errorIn('\u200b ')).toBe('Enter a name. Until then, “Savings” is kept.');
+      await press('Assets', 'Move down');
+      await rename('Assets', '');
+      const saved = await save();
+      expect(saved.assets[1]).toEqual({ name: 'Savings', amount: '20.00' });
+      expect(saved.steps[1].title).toBe('Assets');
+      expect(invalid()).toBe('Not valid, so not used: the title of a Step, a name in Assets.');
+      expect(warnsOnClose()).toBe(true);
+
+      await click('Done');
+      expect(stepLabels().slice(0, 2)).toEqual(['Liabilities, done', 'Assets, done']);
+      expect(page.querySelector('label[for=balance-1]')!.textContent).toBe('Savings');
+      await click('Edit Assets');
+      const [title, , broken] = group('').querySelectorAll('input');
+      typeInto(title, 'Owned');
+      typeInto(broken, 'Reserve');
+      await settle();
+      expect(page.querySelector('.help.is-danger')).toBeNull();
+      expect((await save()).assets[1].name).toBe('Reserve');
+      expect(warnsOnClose()).toBe(false);
+    });
+
+    it('leaves out a new entry until it has a name', async () => {
+      await openEditor();
+      await press('Buckets', 'Add Bucket');
+      expect(errorIn('New Bucket')).toBeUndefined();
+      expect(group('New Bucket').textContent).toContain('Enter a name.');
+      typeInto(target('New Bucket'), '5');
+      await settle();
+      expect(errorIn('New Bucket')).toBe('Enter a name.');
+      expect(await save()).toBeUndefined();
+      expect(warnsOnClose()).toBe(true);
+      await click('Done');
+      await click('Buckets, done');
+      expect(rows().length).toBe(4);
+      await click('Edit Buckets');
+      await rename('New Bucket', 'Pets');
+      expect((await save()).buckets[4]).toEqual(bucket('Pets', '5.00', null));
+      expect(warnsOnClose()).toBe(false);
+    });
+
+    it('does not save two Buckets with the same name, ignoring case', async () => {
+      await openEditor();
+      // Not a part of what is typed, as in "Ga".
+      await rename('Merchandise', 'ga');
+      typeInto(nameField('ga'), 'gas');
+      await settle();
+      expect(errorIn('gas')).toBe(
+        'Another Bucket has this name. Until then, “Merchandise” is kept.',
+      );
+      await rename('Restaurants', 'Eating out');
+      expect((await save()).buckets.map(({ name }) => name)).toEqual([
+        'Groceries',
+        'Gas',
+        'Eating out',
+        'Merchandise',
+      ]);
+      expect(invalid()).toContain('a name in Buckets');
+      // Correcting the other one is as good.
+      await rename('Gas', 'Fuel');
+      expect(errorIn('gas')).toBeUndefined();
+      expect((await save()).buckets.map(({ name }) => name)).toEqual([
+        'Groceries',
+        'Fuel',
+        'Eating out',
+        'gas',
+      ]);
+      // The same name is fine elsewhere.
+      await rename('Checking', 'Savings');
+      expect((await save()).assets.map(({ name }) => name).slice(0, 2)).toEqual([
+        'Savings',
+        'Savings',
+      ]);
+    });
+
+    it('lets two Buckets swap names, but not take one that is still kept', async () => {
+      await openEditor();
+      const [first, second] = ['Groceries', 'Gas'].map((name) => nameField(name));
+      typeInto(first, 'Gas');
+      await settle();
+      expect(page.querySelectorAll('.help.is-danger').length).toBe(1);
+      typeInto(second, '');
+      await settle();
+      expect(page.querySelectorAll('.help.is-danger').length).toBe(2);
+      typeInto(second, 'Groceries');
+      await settle();
+      expect(page.querySelectorAll('.help.is-danger').length).toBe(0);
+      expect((await save()).buckets.slice(0, 2)).toEqual([
+        bucket('Gas', '100.00', '50.00'),
+        bucket('Groceries', null, null),
+      ]);
+    });
+
+    it('takes a Target of zero or more or none, and shows an error for a negative one', async () => {
+      await openEditor();
+      typeInto(target('Gas'), '0');
+      typeInto(target('Groceries'), '-5');
+      await settle();
+      expect(errorIn('Groceries')).toBe('Enter zero or more. Until then, $100.00 is kept.');
+      const { buckets } = await save();
+      expect(buckets.map((b) => b.target)).toEqual(['100.00', '0.00', null, null]);
+      expect(invalid()).toBe('Not valid, so not used: a Target in Buckets.');
+      expect(warnsOnClose()).toBe(true);
+      typeInto(target('Groceries'), '');
+      await settle();
+      expect(errorIn('Groceries')).toBeUndefined();
+      expect((await save()).buckets[0]).toEqual(bucket('Groceries', null, '50.00'));
+      expect(warnsOnClose()).toBe(false);
+    });
+
+    it('opens at the place of a Step, and goes back to that Step', async () => {
+      await open(filled());
+      for (const title of ['Assets', 'Liabilities', 'Buckets']) {
+        await click(`${title}, done`);
+        await click(`Edit ${title}`);
+        expect(document.activeElement).toBe(group(title));
+        expect(scrolledTo.at(-1)).toBe(group(title));
+        await press(title, 'Move down');
+        await click('Done');
+        expect(heading()).toBe(title);
+        expect(document.activeElement).toBe(button(`Edit ${title}`));
+      }
+      await click('Checklist');
+      await click('Edit Checklist');
+      await press('Checklist', 'Remove');
+      await click('Done');
+      // The one in its place.
+      expect(heading()).toBe('Buckets');
+      for (const title of ['Net Worth', 'Notes, done', 'Summary']) {
+        await click(title);
+        expect(page.querySelector('#edit-step')).toBeNull();
+      }
+      await save();
+    });
+
+    it('works with fewer and fewer Steps', async () => {
+      await openEditor();
+      await press('Assets', 'Remove');
+      await click('Done');
+      expect(heading()).toBe('Liabilities');
+      await click('Net Worth');
+      expect([...page.querySelectorAll('app-net-worth dt')].map((dt) => dt.textContent)).toEqual([
+        'Total Liabilities',
+        'Net worth',
+      ]);
+      expect(figures()).toEqual(['$3', '-$3']);
+      await click('Edit Steps');
+      for (const title of ['Liabilities', 'Buckets', 'Checklist', 'Notes']) {
+        await press(title, 'Remove');
+      }
+      await click('Done');
+      expect(page.textContent).toContain('This Review has no Assets or Liabilities.');
+      await click('Edit Steps');
+      await press('Net Worth', 'Remove');
+      await click('Done');
+      expect(heading()).toBe('Summary');
+      expect(page.textContent).toContain('This Review has no other Steps to sum up.');
+      await click('Edit Steps');
+      await press('Summary', 'Remove');
+      expect(document.activeElement).toBe(button('Add Checklist'));
+      expect(await save()).toMatchObject({ steps: [], assets: [], liabilities: [], buckets: [] });
+      await click('Done');
+      expect(page.textContent).toContain('This Review has no Steps.');
+
+      // A new Review copies that, and Steps can be added to it.
+      await click('New Review');
+      await click('Create Review');
+      await reply(request('GET'), [{ id: 1, ...JANUARY }]);
+      const post = request('POST');
+      expect((post.request.body as Review).steps).toEqual([]);
+      await reply(post, { id: 2 });
+      await click('Edit Steps');
+      await click('Add Net Worth');
+      await click('Done');
+      expect(stepLabels()).toEqual(['Net Worth, done']);
+      await save();
+    });
+
+    it('copies changed Steps into a new Review, without what is not valid', async () => {
+      await openEditor();
+      await rename('Checklist', 'Before');
+      typeInto(target('Gas'), '7.5');
+      await press('Assets', 'Add Asset');
+      await rename('Savings', '');
+      await save();
+      await click('Done');
+      await click('New Review');
+      await click('Create Review');
+      await reply(request('GET'), [{ id: 1, ...JANUARY }]);
+      const post = request('POST');
+      const { steps, assets, buckets } = post.request.body as Review;
+      expect(steps[4].title).toBe('Before');
+      expect(steps[4].items.map(({ ticked }) => ticked)).toEqual([false, false]);
+      expect(assets.map(({ name }) => name)).toEqual(['Checking', 'Savings', 'Investments']);
+      expect(buckets.slice(0, 2)).toEqual([
+        bucket('Groceries', '100.00', null),
+        bucket('Gas', '7.50', null),
+      ]);
+      await reply(post, { id: 2 });
+    });
+
+    it('says what to do about names that only the database finds equal', async () => {
+      await openEditor();
+      await rename('Gas', 'İ');
+      (document.activeElement as HTMLElement).blur();
+      await settle();
+      await fail(request('PUT', '/1'), 400);
+      expect(alert()).toContain('can’t tell the names of two Buckets apart');
+      expect(button('Retry')).toBeUndefined();
+      expect(warnsOnClose()).toBe(true);
+      await rename('İ', 'Fuel');
+      expect((await save()).buckets[1].name).toBe('Fuel');
+      expect(alert()).toBeUndefined();
+      expect(status()).toBe('Saved');
+    });
+
+    it('works in memory with saving off, and warns before that is lost', async () => {
+      environment.savingAvailable = false;
+      await visit();
+      await click('Create Review');
+      await click('Edit Steps');
+      await rename('Checking', 'Everyday');
+      typeInto(target('Gas'), '5');
+      await click('Add Notes');
+      await click('Done');
+      await click('New Review');
+      await type('review-name', 'Second');
+      await click('Create Review');
+      expect(page.querySelector('label[for=balance-0]')!.textContent).toBe('Everyday');
+      await click('Edit Steps');
+      await press('Notes 2', 'Remove');
+      await click('Done');
+      await pick(1);
+      expect(stepLabels()).toContain('Notes 2');
+      expect(warnsOnClose()).toBe(true);
+      expect(requests()).toBe(0);
+    });
+  });
+
   describe('with saving off', () => {
     beforeEach(() => (environment.savingAvailable = false));
 

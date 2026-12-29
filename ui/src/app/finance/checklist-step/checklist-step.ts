@@ -1,5 +1,5 @@
 import { Component, input, output } from '@angular/core';
-import { ChecklistItem } from '../reviews';
+import { OpenStep } from '../entries';
 
 @Component({
   selector: 'app-checklist-step',
@@ -7,7 +7,7 @@ import { ChecklistItem } from '../reviews';
   templateUrl: './checklist-step.html',
 })
 export class ChecklistStep {
-  readonly items = input.required<ChecklistItem[]>();
+  readonly items = input.required<OpenStep['items']>();
   /** Not the whole list: until the next rendering the one here lacks what was just typed elsewhere. */
-  readonly changed = output<{ index: number; ticked: boolean }>();
+  readonly changed = output<{ key: number; ticked: boolean }>();
 }

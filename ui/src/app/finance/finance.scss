@@ -68,6 +68,10 @@ ol {
   padding-block: 0.5rem;
   background-color: var(--bulma-scheme-main);
 
+  > .button {
+    margin-bottom: 0.25rem;
+  }
+
   .notification {
     display: flex;
     flex-wrap: wrap;
@@ -90,7 +94,7 @@ ol {
 // Room for what is stuck to the bottom, when moving through fields by keyboard.
 .review {
   :is(button, h2),
-  ::ng-deep :is(input, textarea) {
+  ::ng-deep :is(button, input, textarea) {
     scroll-margin-block: 1rem 12rem;
   }
 

@@ -87,6 +87,9 @@ test('Finance Review sends nothing that is entered, and says so', async ({ page 
   await expect(page.getByText('$1,235')).toHaveCount(2);
   await button('Notes').click();
   await page.getByRole('textbox', { name: 'Notes' }).fill('Sample note');
+  await button('Edit Steps').click();
+  await page.getByLabel('Asset name').first().fill('Everyday');
+  await button('Done').click();
   await button('New Review').click();
   await page.getByLabel('Review name').fill('Another');
   await button('Create Review').click();

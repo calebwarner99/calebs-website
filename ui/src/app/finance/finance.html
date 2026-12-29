@@ -50,6 +50,15 @@
     <button
       type="button"
       class="button"
+      id="edit-steps"
+      [attr.aria-disabled]="!!busy()"
+      (click)="openEditSteps('#edit-steps')"
+    >
+      Edit Steps
+    </button>
+    <button
+      type="button"
+      class="button"
       [class.is-loading]="busy() === 'delete'"
       [attr.aria-disabled]="!!busy()"
       (click)="delete()"
@@ -66,6 +75,13 @@
 
 @if (loading() || loadStatus.error()) {
   <app-load-status [resource]="loadStatus" failedMessage="Could not load your Reviews." />
+} @else if (form() === 'steps') {
+  <app-edit-steps
+    class="review"
+    [review]="review()!"
+    (edited)="editSteps($event)"
+    (started)="keepNames()"
+  />
 } @else if (form(); as kind) {
   <app-review-form
     [title]="kind === 'create' ? 'New Review' : 'Name and months'"
@@ -76,7 +92,7 @@
     (submitted)="submit($event)"
     (cancelled)="closeForm()"
   />
-} @else if (review(); as review) {
+} @else if (shown(); as review) {
   <div class="columns is-desktop review">
     <nav class="column is-narrow" aria-label="Steps">
       <ol>
@@ -99,20 +115,18 @@
     </nav>
     <div class="column">
       @if (step(); as step) {
-        @for (screen of screens(); track screen.key) {
+        <!-- So that no field is reused for another Step, with what is typed in it. -->
+        @for (screen of [step]; track screen.key) {
           <h2 class="title is-4" id="step-title" tabindex="-1">{{ step.title }}</h2>
           <div class="block">
             @switch (step.kind) {
               @case ('ASSETS') {
-                <app-balances-step
-                  [balances]="review.assets"
-                  (changed)="editBalance('assets', $event)"
-                />
+                <app-balances-step [balances]="review.assets" (changed)="editBalance($event)" />
               }
               @case ('LIABILITIES') {
                 <app-balances-step
                   [balances]="review.liabilities"
-                  (changed)="editBalance('liabilities', $event)"
+                  (changed)="editBalance($event)"
                 />
               }
               @case ('NET_WORTH') {
@@ -126,13 +140,16 @@
                 />
               }
               @case ('CHECKLIST') {
-                <app-checklist-step [items]="step.items" (changed)="tick($event)" />
+                <app-checklist-step
+                  [items]="step.items"
+                  (changed)="editEntry($event.key, { ticked: $event.ticked })"
+                />
               }
               @case ('NOTES') {
                 <app-notes-step
                   [title]="step.title"
                   [notes]="step.notes"
-                  (changed)="editStep({ notes: $event })"
+                  (changed)="editEntry(step.key, { notes: $event })"
                 />
               }
               @case ('SUMMARY') {
@@ -158,6 +175,18 @@
           >
             Next
           </button>
+          @if (hasEntries()) {
+            <button
+              type="button"
+              class="button"
+              id="edit-step"
+              [attr.aria-label]="'Edit ' + step.title"
+              [attr.aria-disabled]="!!busy()"
+              (click)="openEditSteps('#edit-step', step.key)"
+            >
+              Edit
+            </button>
+          }
         </div>
       } @else {
         <p>This Review has no Steps.</p>
@@ -168,8 +197,12 @@
 
 @if (review()) {
   <div class="save-status">
-    @if (invalidSteps()) {
-      <p class="invalid">Not valid, so not used: an amount in {{ invalidSteps() }}.</p>
+    @if (form() === 'steps') {
+      <!-- Here, as "Edit Steps" is long. -->
+      <button type="button" class="button is-primary" (click)="closeEditSteps()">Done</button>
+    }
+    @if (invalid()) {
+      <p class="invalid">Not valid, so not used: {{ invalid() }}.</p>
     }
     @if (savingAvailable) {
       @if (autosave.problem(); as problem) {
@@ -178,19 +211,24 @@
             @if (problem === 'gone') {
               Couldn’t save: this Review no longer exists. It was deleted somewhere else. Your
               entries are still here.
+            } @else if (problem === 'rejected') {
+              Couldn’t save: the database can’t tell the names of two Buckets apart, such as “İ” and
+              “i”. Rename one of them in Edit Steps. Everything you entered is still here.
             } @else {
               Couldn’t save your last changes. They are still here.
             }
           </p>
-          <button
-            type="button"
-            class="button"
-            [class.is-loading]="autosave.saving()"
-            [attr.aria-disabled]="autosave.saving()"
-            (click)="retry()"
-          >
-            {{ problem === 'gone' ? 'Save as new' : 'Retry' }}
-          </button>
+          @if (problem !== 'rejected') {
+            <button
+              type="button"
+              class="button"
+              [class.is-loading]="autosave.saving()"
+              [attr.aria-disabled]="autosave.saving()"
+              (click)="retry()"
+            >
+              {{ problem === 'gone' ? 'Save as new' : 'Retry' }}
+            </button>
+          }
         </div>
       } @else {
         <p role="status">{{ autosave.upToDate() ? 'Saved' : 'Saving…' }}</p>

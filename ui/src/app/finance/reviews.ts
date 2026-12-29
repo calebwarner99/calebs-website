@@ -1,4 +1,5 @@
 import { Amount, inCents, totalOf } from './amounts';
+import { Entry, nameProblems, OpenReview, OpenStep, withUsedNames } from './entries';
 import { countMonths, MonthRange } from './months';
 
 /** An amount in a field. While what is typed there is not valid, that is kept beside the last valid amount. */
@@ -7,21 +8,28 @@ export interface AmountEntry {
   invalid?: string;
 }
 
+interface Named {
+  /** What was typed as the name or title since the one from before, whether it is valid or not. */
+  typedName?: string;
+}
+
 /** An Asset or a Liability. */
-export interface Balance extends AmountEntry {
+export interface Balance extends AmountEntry, Named {
   name: string;
 }
 
 /** The Target is per month. The Actual is for all the Review's months. */
-export interface Bucket {
+export interface Bucket extends Named {
   name: string;
   target: Amount;
   actual: Amount;
   /** What is typed as the Actual while it is not valid. */
   invalid?: string;
+  /** The same for the Target. */
+  invalidTarget?: string;
 }
 
-export interface ChecklistItem {
+export interface ChecklistItem extends Named {
   name: string;
   ticked: boolean;
 }
@@ -30,7 +38,7 @@ export type StepKind =
   'ASSETS' | 'LIABILITIES' | 'NET_WORTH' | 'BUCKETS' | 'CHECKLIST' | 'NOTES' | 'SUMMARY';
 
 /** What does not apply to its kind is blank, false or empty. */
-export interface Step {
+export interface Step extends Named {
   kind: StepKind;
   title: string;
   notes: string;
@@ -54,7 +62,7 @@ export interface Review extends ReviewDetails {
   buckets: Bucket[];
 }
 
-function emptyStep(kind: StepKind, title: string, items: string[] = []): Step {
+export function emptyStep(kind: StepKind, title: string, items: string[] = []): Step {
   return {
     kind,
     title,
@@ -68,7 +76,7 @@ function emptyStep(kind: StepKind, title: string, items: string[] = []): Step {
 const balances = (names: string[]): Balance[] => names.map((name) => ({ name, amount: null }));
 
 /** What the first Review starts from. */
-const STARTING: Omit<Review, keyof ReviewDetails> = {
+export const STARTING: Omit<Review, keyof ReviewDetails> = {
   steps: [
     emptyStep('ASSETS', 'Assets'),
     emptyStep('LIABILITIES', 'Liabilities'),
@@ -109,13 +117,20 @@ export function newReview(details: ReviewDetails, source = STARTING): Review {
 
 /** The Review as it is saved: without what is not valid, and without what the database can't hold. */
 export function savedForm(review: Review): Review {
-  const { name, startMonth, endMonth, steps, assets, liabilities, buckets } = review;
+  const { name, startMonth, endMonth, steps, assets, liabilities, buckets } = withUsedNames(review);
   const withoutInvalid = (list: Balance[]) => list.map(({ name, amount }) => ({ name, amount }));
   return {
     name,
     startMonth,
     endMonth,
-    steps: steps.map((step) => ({ ...step, notes: step.notes.replaceAll('\0', '') })),
+    steps: steps.map(({ kind, title, notes, viewed, exported, items }) => ({
+      kind,
+      title,
+      notes: notes.replaceAll('\0', ''),
+      viewed,
+      exported,
+      items: items.map(({ name, ticked }) => ({ name, ticked })),
+    })),
     assets: withoutInvalid(assets),
     liabilities: withoutInvalid(liabilities),
     buckets: buckets.map(({ name, target, actual }) => ({ name, target, actual })),
@@ -142,17 +157,41 @@ export function isDone(review: Review, step: Step): boolean {
   }
 }
 
-/** The titles of the Steps with an amount that is not valid. */
-export function invalidSteps({ steps, assets, liabilities, buckets }: Review): string[] {
-  const entries: Partial<Record<StepKind, { invalid?: string }[]>> = {
-    ASSETS: assets,
-    LIABILITIES: liabilities,
-    BUCKETS: buckets,
-  };
-  return steps
-    .filter(({ kind }) => entries[kind]?.some(({ invalid }) => invalid !== undefined))
-    .map(({ title }) => title);
+/** The Assets, Liabilities, Buckets or Checklist items in a Step. Undefined for a kind that has none. */
+export function entriesOf(review: OpenReview, step: OpenStep) {
+  switch (step.kind) {
+    case 'ASSETS':
+      return review.assets;
+    case 'LIABILITIES':
+      return review.liabilities;
+    case 'BUCKETS':
+      return review.buckets;
+    case 'CHECKLIST':
+      return step.items;
+    default:
+      return undefined;
+  }
 }
+
+/** What is typed but not valid, and where, as in "an amount in Assets". */
+export function invalidEntries(review: OpenReview): string[] {
+  const hasProblem = (list: Entry[]) => nameProblems(list).some((problem) => problem);
+  const found = hasProblem(review.steps) ? ['the title of a Step'] : [];
+  for (const step of withUsedNames(review).steps) {
+    // Not the Step's own items, which here lack those without a name.
+    const original = review.steps.find(({ key }) => key === step.key)!;
+    const entries: Entry[] = entriesOf(review, original) ?? [];
+    const has = (field: string) =>
+      entries.some((entry) => (entry as object as Record<string, unknown>)[field] !== undefined);
+    if (hasProblem(entries)) found.push(`a name in ${step.title}`);
+    if (has('invalidTarget')) found.push(`a Target in ${step.title}`);
+    if (has('invalid')) found.push(`an amount in ${step.title}`);
+  }
+  return found;
+}
+
+export const hasStep = ({ steps }: Review, kind: StepKind) =>
+  steps.some((step) => step.kind === kind);
 
 /** In cents. */
 export function netWorthOf({ assets, liabilities }: Review) {

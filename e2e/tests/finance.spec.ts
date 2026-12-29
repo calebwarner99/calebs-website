@@ -16,7 +16,9 @@ const step = (page: Page, name: string) =>
 const picker = (page: Page) => page.getByLabel('Review', { exact: true });
 const picked = (page: Page) => picker(page).locator('option:checked');
 const saved = (page: Page) => page.getByText('Saved', { exact: true });
-const bucketRow = (page: Page, name: string) => page.getByRole('group', { name, exact: true });
+const row = (page: Page, name: string) => page.getByRole('group', { name, exact: true });
+const nameField = (page: Page, name: string) => row(page, name).getByRole('textbox').first();
+const target = (page: Page, name: string) => row(page, name).getByLabel('Monthly Target');
 
 async function create(page: Page, start: string, end: string) {
   await page.getByLabel('Start month').fill(start);
@@ -65,7 +67,7 @@ test('creates a Review, fills in its Steps and finds it again', async ({ page })
     await expect(step(page, `${title}, done`)).toBeVisible();
   }
   await expect(step(page, 'Summary')).toHaveAttribute('aria-current', 'step');
-  await expect(bucketRow(page, 'Gas')).toContainText('$75');
+  await expect(row(page, 'Gas')).toContainText('$75');
   await expect(page.getByText('Two\nlines')).toBeVisible();
   await expect(saved(page)).toBeVisible();
 
@@ -114,23 +116,21 @@ test('renames, switches and deletes Reviews', async ({ page }) => {
 
 test('compares Actuals to Targets for all the months, also in Summary', async ({ page }) => {
   await openNew(page);
-  // Targets can't be edited on the Site yet.
-  const { id, ...review } = await stored(page);
-  review.buckets[0].target = '100.10';
-  review.buckets[1].target = '50';
-  await page.request.put(`${REVIEWS}/${id}`, { data: review });
-  await page.reload();
   await step(page, 'Buckets').click();
+  await button(page, 'Edit Buckets').click();
+  await target(page, 'Groceries').fill('100.10');
+  await target(page, 'Gas').fill('50');
+  await button(page, 'Done').click();
   await page.getByLabel('Actual for Groceries').fill('200.20');
   await page.getByLabel('Actual for Gas').fill('100.01');
   await page.getByLabel('Actual for Restaurants').fill('10');
   await page.keyboard.press('Tab');
   for (const title of ['Buckets, done', 'Summary']) {
     await step(page, title).click();
-    await expect(bucketRow(page, 'Groceries')).toContainText('Within Target');
-    await expect(bucketRow(page, 'Gas')).toContainText('Over Target');
-    await expect(bucketRow(page, 'Gas').getByRole('definition').nth(1)).toHaveText('$100');
-    await expect(bucketRow(page, 'Restaurants')).not.toContainText(/(Within|Over) Target/);
+    await expect(row(page, 'Groceries')).toContainText('Within Target');
+    await expect(row(page, 'Gas')).toContainText('Over Target');
+    await expect(row(page, 'Gas').getByRole('definition').nth(1)).toHaveText('$100');
+    await expect(row(page, 'Restaurants')).not.toContainText(/(Within|Over) Target/);
   }
   await expect(saved(page)).toBeVisible();
   expect((await stored(page)).buckets[1]).toEqual({
@@ -280,6 +280,110 @@ test('fits a phone', async ({ page }) => {
     if (title !== 'Buckets') continue;
     await page.getByLabel('Actual for Gas').fill('9999999999999.99');
     expect(await width(), 'a long amount').toBe(375);
-    await expect(bucketRow(page, 'Gas').getByRole('definition')).toHaveCount(3);
+    await expect(row(page, 'Gas').getByRole('definition')).toHaveCount(3);
   }
+});
+
+test('edits the Steps by keyboard, and keeps what was filled in', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+  await openNew(page);
+  await page.getByLabel('Investments').fill('7');
+  await button(page, 'Edit Assets').click();
+  await expect(row(page, 'Assets')).toBeFocused();
+
+  // Typed without waiting, so that a keystroke that comes too early would be lost.
+  const inRow = (name: string, label: string) =>
+    row(page, name).getByRole('button', { name: label, exact: true }).first();
+  await inRow('Investments', 'Move up').focus();
+  for (const key of ['Enter', 'Enter', 'Enter']) await page.keyboard.press(key);
+  await expect(inRow('Investments', 'Move up')).toBeFocused();
+  await expect(inRow('Investments', 'Move up')).toHaveAttribute('aria-disabled', 'true');
+  await button(page, 'Add Asset').focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Piggy bank');
+  await button(page, 'Add Checklist').focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('After');
+  await button(page, 'Add Item').last().focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Sample reminder');
+  await inRow('Notes', 'Remove').focus();
+  await page.keyboard.press('Enter');
+  await expect(inRow('After', 'Remove')).toBeFocused();
+  await expect(saved(page)).toBeVisible();
+
+  const review = await stored(page);
+  expect(review.assets).toEqual([
+    { name: 'Investments', amount: '7.00' },
+    { name: 'Checking', amount: null },
+    { name: 'Savings', amount: null },
+    { name: 'Piggy bank', amount: null },
+  ]);
+  expect(review.steps.map(({ title }: { title: string }) => title).slice(4)).toEqual([
+    'Checklist',
+    'After',
+    'Summary',
+  ]);
+
+  await button(page, 'Done').click();
+  await expect(page.getByRole('heading', { name: 'Assets', exact: true })).toBeVisible();
+  await expect(button(page, 'Edit Assets')).toBeFocused();
+  await expect(page.getByLabel('Investments')).toHaveValue('$7');
+  expect(errors).toEqual([]);
+});
+
+test('asks before removing data, and explains names that can’t be saved', async ({ page }) => {
+  await openNew(page);
+  await page.getByLabel('Savings').fill('5');
+  await button(page, 'Edit Assets').click();
+  const remove = row(page, 'Savings').getByRole('button', { name: 'Remove' });
+  const asked: string[] = [];
+  page.once('dialog', (dialog) => {
+    asked.push(dialog.message());
+    return dialog.dismiss();
+  });
+  await remove.click();
+  expect(asked[0]).toContain('$5.00');
+  page.once('dialog', (dialog) => dialog.accept());
+  await remove.click();
+  await expect(row(page, 'Savings')).toHaveCount(0);
+
+  await nameField(page, 'Gas').fill('GROCERIES');
+  await expect(page.getByRole('alert')).toContainText('Another Bucket has this name.');
+  await nameField(page, 'GROCERIES').fill('İ');
+  await nameField(page, 'Restaurants').fill('i');
+  await expect(page.getByRole('alert')).toContainText('can’t tell the names of two Buckets apart');
+  await nameField(page, 'i').fill('Eating out');
+  await expect(saved(page)).toBeVisible();
+  const { assets, buckets } = await stored(page);
+  expect(assets.length).toBe(2);
+  expect(buckets.map(({ name }: { name: string }) => name)).toEqual([
+    'Groceries',
+    'İ',
+    'Eating out',
+    'Merchandise',
+  ]);
+});
+
+test('edits the Steps on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await openNew(page);
+  await step(page, 'Buckets').click();
+  await button(page, 'Edit Buckets').click();
+  await expect(nameField(page, 'Buckets')).toBeInViewport({ ratio: 1 });
+  await expect(button(page, 'Done')).toBeInViewport({ ratio: 1 });
+  await row(page, 'Gas').getByRole('button', { name: 'Move up' }).click();
+  await target(page, 'Gas').fill('9999999999999.99');
+  await nameField(page, 'Merchandise').fill('x'.repeat(150));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  await button(page, 'Done').click();
+  await expect(page.getByRole('heading', { name: 'Buckets', exact: true })).toBeVisible();
+  await expect(saved(page)).toBeVisible();
+  expect((await stored(page)).buckets[0]).toMatchObject({
+    name: 'Gas',
+    target: '9999999999999.99',
+  });
 });

@@ -9,7 +9,7 @@
       <span>Status</span>
     </div>
   </div>
-  @for (row of rows(); track $index; let i = $index) {
+  @for (row of rows(); track row.key; let i = $index) {
     <div class="row" role="group" [attr.aria-labelledby]="'bucket-' + i">
       <p class="name" [id]="'bucket-' + i">{{ row.name }}</p>
       <dl class="figures">
@@ -32,7 +32,7 @@
                 [label]="'Actual for ' + row.name"
                 [amount]="row.actual"
                 [invalid]="row.invalid"
-                (changed)="changed.emit({ index: i, entry: $event })"
+                (changed)="changed.emit({ key: row.key, entry: $event })"
               />
             }
           </dd>

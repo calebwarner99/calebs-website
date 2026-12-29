@@ -19,6 +19,8 @@ import { Autosave } from './autosave';
 import { BalancesStep } from './balances-step/balances-step';
 import { BucketsTable } from './buckets-table/buckets-table';
 import { ChecklistStep } from './checklist-step/checklist-step';
+import { EditSteps, StepsEdit } from './edit-steps/edit-steps';
+import { changeEntry, keepNames, OpenReview, withKeys, withUsedNames } from './entries';
 import { defaultName, thisMonth } from './months';
 import { NetWorth } from './net-worth/net-worth';
 import { NotesStep } from './notes-step/notes-step';
@@ -26,13 +28,14 @@ import { ReviewForm } from './review-form/review-form';
 import { isNotFound, MemoryReviews, ReviewStorage, SavedReviews } from './review-storage';
 import {
   AmountEntry,
-  invalidSteps,
+  entriesOf,
+  invalidEntries,
   isDone,
   newReview,
   Review,
   ReviewDetails,
   ReviewSummary,
-  Step,
+  savedForm,
 } from './reviews';
 import { SummaryStep } from './summary-step/summary-step';
 
@@ -43,6 +46,7 @@ import { SummaryStep } from './summary-step/summary-step';
     BalancesStep,
     BucketsTable,
     ChecklistStep,
+    EditSteps,
     LoadStatus,
     NetWorth,
     NotesStep,
@@ -65,12 +69,19 @@ export class Finance implements OnInit {
     ? inject(SavedReviews)
     : new MemoryReviews();
 
-  protected readonly review = signal<Review | undefined>(undefined);
+  protected readonly review = signal<OpenReview | undefined>(undefined);
+  /** For everywhere but "Edit Steps", which also shows the names that are not valid. */
+  protected readonly shown = computed(() => {
+    const review = this.review();
+    return review && withUsedNames(review);
+  });
   protected readonly autosave = new Autosave(this.review, this.storage);
   /** Every Review but the open one. */
   private readonly others = signal<ReviewSummary[]>([]);
-  /** The form that takes the place of the Steps. */
-  protected readonly form = signal<'create' | 'details' | undefined>(undefined);
+  /** The form or screen that takes the place of the Steps. */
+  protected readonly form = signal<'create' | 'details' | 'steps' | undefined>(undefined);
+  /** The button that opened "Edit Steps", and the position of the Step that was open. */
+  private editedFrom = { button: '', index: 0 };
 
   protected readonly loading = signal(false);
   private readonly loadError = signal<Error | undefined>(undefined);
@@ -124,29 +135,35 @@ export class Finance implements OnInit {
     return { ...months, name: defaultName(months) };
   });
 
-  protected readonly stepIndex = signal(0);
-  protected readonly step = computed(() => this.review()?.steps[this.stepIndex()]);
+  private readonly stepKey = signal<number | undefined>(undefined);
+  /** -1 if there is none. */
+  protected readonly stepIndex = computed(
+    () => this.shown()?.steps.findIndex(({ key }) => key === this.stepKey()) ?? -1,
+  );
+  protected readonly step = computed(() => this.shown()?.steps[this.stepIndex()]);
   protected readonly steps = computed(() => {
-    const review = this.review();
+    const review = this.shown();
     return (review?.steps ?? []).map((step) => ({
       title: step.title,
       done: isDone(review!, step),
     }));
   });
-  private readonly opened = signal(0);
-  /** Changes with what is on screen, so that no field is reused for something else, with what is typed in it. */
-  protected readonly screens = computed(() => [{ key: `${this.opened()}-${this.stepIndex()}` }]);
+  /** Whether the Step has contents that "Edit Steps" can change, besides its title. */
+  protected readonly hasEntries = computed(() => {
+    const step = this.step();
+    return !!step && !!entriesOf(this.shown()!, step);
+  });
 
-  protected readonly invalidSteps = computed(() => {
+  protected readonly invalid = computed(() => {
     const review = this.review();
-    return review ? invalidSteps(review).join(', ') : '';
+    return review ? invalidEntries(review).join(', ') : '';
   });
 
   constructor() {
     warnBeforeLeaving(
       () =>
         this.savingAvailable
-          ? !this.autosave.upToDate() || !!this.invalidSteps()
+          ? !this.autosave.upToDate() || !!this.invalid()
           : !!this.review() || this.others().length > 0,
       () => this.consequence(),
     );
@@ -169,7 +186,7 @@ export class Finance implements OnInit {
     if (!this.savingAvailable) return 'Your Reviews are not saved, and will be lost.';
     if (this.autosave.problem()) return 'Your last changes are not saved, and will be lost.';
     return this.autosave.upToDate()
-      ? 'An amount that is not valid is not saved, and will be lost.'
+      ? 'What is not valid is not saved, and will be lost.'
       : 'Your last change is still being saved, and you will not see whether that worked.';
   }
 
@@ -209,11 +226,10 @@ export class Finance implements OnInit {
   /** Puts a Review on screen in place of the open one. Undefined is the id of a new one. */
   private open(id: number | undefined, review: Review) {
     this.close();
-    this.review.set(review);
+    this.review.set(withKeys(review));
     this.autosave.follow(id);
     this.others.update((others) => others.filter((other) => other.id !== id));
     this.form.set(undefined);
-    this.opened.update((count) => count + 1);
     this.show(0);
   }
 
@@ -229,9 +245,9 @@ export class Finance implements OnInit {
   }
 
   private show(index: number) {
-    this.stepIndex.set(index);
-    const step = this.step();
-    if (step?.kind === 'NET_WORTH' && !step.viewed) this.editStep({ viewed: true });
+    const step = this.review()?.steps[index];
+    this.stepKey.set(step?.key);
+    if (step?.kind === 'NET_WORTH' && !step.viewed) this.editEntry(step.key, { viewed: true });
   }
 
   /** Goes to a Step, with the focus on its title, so that its contents come next. */
@@ -246,39 +262,31 @@ export class Finance implements OnInit {
     }
   }
 
-  protected edit(change: Partial<Review>) {
+  protected edit(change: (review: OpenReview) => OpenReview) {
     this.failure.set('');
-    this.review.update((review) => ({ ...review!, ...change }));
+    this.review.update((review) => change(review!));
     this.autosave.changed();
   }
 
-  protected editStep(change: Partial<Step>) {
-    const steps = this.review()!.steps.map((step, i) =>
-      i === this.stepIndex() ? { ...step, ...change } : step,
-    );
-    this.edit({ steps });
+  protected editEntry(key: number, change: Parameters<typeof changeEntry>[2]) {
+    this.edit((review) => changeEntry(review, key, change));
   }
 
-  protected editBalance(
-    list: 'assets' | 'liabilities',
-    { index, entry }: { index: number; entry: AmountEntry },
-  ) {
-    const balances = this.review()![list].map((balance, i) =>
-      i === index ? { name: balance.name, ...entry } : balance,
-    );
-    this.edit({ [list]: balances });
+  protected editBalance({ key, entry }: { key: number; entry: AmountEntry }) {
+    this.editEntry(key, { amount: entry.amount, invalid: entry.invalid });
   }
 
-  protected editActual({ index, entry }: { index: number; entry: AmountEntry }) {
-    const buckets = this.review()!.buckets.map((bucket, i) =>
-      i === index ? { ...bucket, actual: entry.amount, invalid: entry.invalid } : bucket,
-    );
-    this.edit({ buckets });
+  protected editActual({ key, entry }: { key: number; entry: AmountEntry }) {
+    this.editEntry(key, { actual: entry.amount, invalid: entry.invalid });
   }
 
-  protected tick({ index, ticked }: { index: number; ticked: boolean }) {
-    const items = this.step()!.items.map((item, i) => (i === index ? { ...item, ticked } : item));
-    this.editStep({ items });
+  protected editSteps({ change, focus }: StepsEdit) {
+    this.edit(change);
+    if (focus) this.focusNow(focus);
+  }
+
+  protected keepNames() {
+    this.review.update((review) => review && keepNames(review));
   }
 
   protected async switchTo(picker: HTMLSelectElement) {
@@ -325,8 +333,8 @@ export class Finance implements OnInit {
       return confirm(`Leave “${name}”? Your last changes are not saved, and will be lost.`);
     }
     return (
-      !this.invalidSteps() ||
-      confirm(`Leave “${name}”? An amount that is not valid is not saved, and will be lost.`)
+      !this.invalid() ||
+      confirm(`Leave “${name}”? What is not valid is not saved, and will be lost.`)
     );
   }
 
@@ -336,6 +344,28 @@ export class Finance implements OnInit {
     this.form.set(form);
     this.changeDetector.detectChanges();
     this.reviewForm()!.focus();
+  }
+
+  /** Opens "Edit Steps", at the place of the Step with the key if there is one. */
+  protected openEditSteps(button: string, key?: number) {
+    if (this.busy()) return;
+    this.clearMessages();
+    this.editedFrom = { button, index: this.stepIndex() };
+    this.form.set('steps');
+    const place = key === undefined ? '#edit-steps-title' : `#edit-${key}`;
+    this.focusNow(place);
+    this.element.querySelector(place)?.scrollIntoView({ block: 'start' });
+  }
+
+  /** Goes back to the Step from before, or to the one in its place if it was removed. */
+  protected closeEditSteps() {
+    const { button, index } = this.editedFrom;
+    const last = this.steps().length - 1;
+    this.show(this.step() ? this.stepIndex() : Math.min(Math.max(index, 0), last));
+    this.form.set(undefined);
+    this.focusNow(button);
+    // Gone if the Step is another one now, without contents to edit.
+    this.recoverFocus();
   }
 
   /** Goes back to the Steps, with the focus on the button that opened the form. */
@@ -348,7 +378,7 @@ export class Finance implements OnInit {
 
   protected submit(details: ReviewDetails) {
     if (this.form() === 'create') return this.create(details);
-    this.edit(details);
+    this.edit((review) => ({ ...review, ...details }));
     void this.autosave.flush();
     return this.closeForm();
   }
@@ -359,7 +389,7 @@ export class Finance implements OnInit {
     try {
       const source = await this.newest();
       if (!(await this.mayClose())) return;
-      this.open(undefined, newReview(details, source));
+      this.open(undefined, newReview(details, source && savedForm(source)));
       void this.autosave.flush();
       this.recoverFocus();
     } catch {
@@ -441,6 +471,8 @@ export class Finance implements OnInit {
   private recoverFocus() {
     if (this.destroyRef.destroyed) return;
     this.changeDetector.detectChanges();
-    if (document.activeElement === document.body) this.focusNow(this.step() ? '#step-title' : 'h1');
+    if (document.activeElement !== document.body) return;
+    const title = this.element.querySelector('#step-title, #edit-steps-title');
+    this.focusNow(title ? `#${title.id}` : 'h1');
   }
 }

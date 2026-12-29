@@ -109,7 +109,7 @@ Private data saved so far: Reviews, Vehicle profiles, and each user's own Workou
 
 The UI does not ask the backend which mode it is in: `savingAvailable` in `ui/src/environments/` is on for development and E2E, and off for production.
 
-Finance Review works on the public Site too, but keeps Reviews only in the tab's memory: nothing is sent, and leaving loses them. In local mode it saves by itself about a second after a change, or when a field is left. Amounts travel as text, such as `"1234.50"`, because JavaScript's numbers can't hold every cent. An amount that is not valid is not saved: the one from before stays.
+Finance Review works on the public Site too, but keeps Reviews only in the tab's memory: nothing is sent, and leaving loses them. In local mode it saves by itself about a second after a change, or when a field is left. Amounts travel as text, such as `"1234.50"`, because JavaScript's numbers can't hold every cent. An amount or name that is not valid is not saved: the one from before stays, and a new entry is left out until it has a name.
 
 ### Backups
 
