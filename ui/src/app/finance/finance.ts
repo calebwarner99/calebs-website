@@ -13,12 +13,16 @@ import {
   viewChild,
 } from '@angular/core';
 import { environment } from '../../environments/environment';
+import { refuseStrayFiles } from '../file-drop';
 import { warnBeforeLeaving } from '../leave-warning';
 import { LoadStatus } from '../load-status/load-status';
 import { Autosave } from './autosave';
 import { BalancesStep } from './balances-step/balances-step';
 import { BucketsTable } from './buckets-table/buckets-table';
 import { ChecklistStep } from './checklist-step/checklist-step';
+import { CsvChoices } from './csv-choices';
+import { CsvContents, CsvImport } from './csv-import/csv-import';
+import { AcceptedCsv, CsvPreview } from './csv-preview/csv-preview';
 import { EditSteps, StepsEdit } from './edit-steps/edit-steps';
 import { changeEntry, keepNames, OpenReview, withKeys, withUsedNames } from './entries';
 import { defaultName, thisMonth } from './months';
@@ -46,6 +50,8 @@ import { SummaryStep } from './summary-step/summary-step';
     BalancesStep,
     BucketsTable,
     ChecklistStep,
+    CsvImport,
+    CsvPreview,
     EditSteps,
     LoadStatus,
     NetWorth,
@@ -76,10 +82,14 @@ export class Finance implements OnInit {
     return review && withUsedNames(review);
   });
   protected readonly autosave = new Autosave(this.review, this.storage);
+  protected readonly csvChoices = new CsvChoices(this.storage);
+  protected readonly saved = computed(() => this.autosave.upToDate() && this.csvChoices.upToDate());
   /** Every Review but the open one. */
   private readonly others = signal<ReviewSummary[]>([]);
   /** The form or screen that takes the place of the Steps. */
-  protected readonly form = signal<'create' | 'details' | 'steps' | undefined>(undefined);
+  protected readonly form = signal<'create' | 'details' | 'steps' | 'csv' | undefined>(undefined);
+  /** What the CSV preview shows. */
+  protected readonly csv = signal<CsvContents | undefined>(undefined);
   /** The button that opened "Edit Steps", and the position of the Step that was open. */
   private editedFrom = { button: '', index: 0 };
 
@@ -163,10 +173,12 @@ export class Finance implements OnInit {
     warnBeforeLeaving(
       () =>
         this.savingAvailable
-          ? !this.autosave.upToDate() || !!this.invalid()
+          ? !this.saved() || !!this.invalid()
           : !!this.review() || this.others().length > 0,
       () => this.consequence(),
     );
+    // Also where no CSV can be dropped, as leaving the page would lose entries.
+    refuseStrayFiles();
     // The visitor may leave in spite of the warning.
     this.destroyRef.onDestroy(() => this.autosave.stop());
     // The message about a failed save may have come up over the field that is being filled in.
@@ -185,7 +197,10 @@ export class Finance implements OnInit {
   private consequence() {
     if (!this.savingAvailable) return 'Your Reviews are not saved, and will be lost.';
     if (this.autosave.problem()) return 'Your last changes are not saved, and will be lost.';
-    return this.autosave.upToDate()
+    if (this.csvChoices.failed()) {
+      return 'Your choices for the names in the CSV are not saved, and will be lost.';
+    }
+    return this.saved()
       ? 'What is not valid is not saved, and will be lost.'
       : 'Your last change is still being saved, and you will not see whether that worked.';
   }
@@ -372,9 +387,31 @@ export class Finance implements OnInit {
     this.recoverFocus();
   }
 
+  /** Shows what a CSV would change. If another Review is still loading, that takes over once it is there. */
+  protected openCsv(contents: CsvContents) {
+    if (this.busy() && this.busy() !== 'switch') return;
+    this.clearMessages();
+    this.csv.set(contents);
+    this.form.set('csv');
+    this.focusNow('#csv-title');
+    this.element.querySelector('#csv-title')?.scrollIntoView({ block: 'start' });
+  }
+
+  protected acceptCsv({ change, mappings }: AcceptedCsv) {
+    const { fileName } = this.csv()!.spending;
+    this.edit(change);
+    void this.autosave.flush();
+    void this.csvChoices.remember(mappings);
+    this.clearMessages();
+    this.form.set(undefined);
+    this.notice.set(`Replaced the Actuals with the totals from “${fileName}”.`);
+    this.focusNow('#step-title');
+  }
+
   /** Goes back to the Steps, with the focus on the button that opened the form. */
   protected closeForm() {
-    const button = this.form() === 'create' ? '#new-review' : '#review-details';
+    const buttons = { create: '#new-review', details: '#review-details', csv: '#csv-file' };
+    const button = buttons[this.form() as keyof typeof buttons];
     this.clearMessages();
     this.form.set(undefined);
     this.focusNow(button);
@@ -444,11 +481,12 @@ export class Finance implements OnInit {
 
   protected async retry() {
     this.clearMessages();
-    const saved = await (this.autosave.problem() === 'gone'
-      ? this.autosave.saveAsNew()
-      : this.autosave.flush());
-    // The button went away with the message.
-    if (saved) this.recoverFocus();
+    await Promise.all([
+      this.autosave.problem() === 'gone' ? this.autosave.saveAsNew() : this.autosave.flush(),
+      this.csvChoices.save(),
+    ]);
+    // If it worked, the button went away with the message.
+    this.recoverFocus();
   }
 
   private clearMessages() {
@@ -477,8 +515,10 @@ export class Finance implements OnInit {
     this.changeDetector.detectChanges();
     if (document.activeElement !== document.body) return;
     // "Done" is always in view, while the title of that long screen may be far away.
-    if (this.form() === 'steps')
-      this.element.querySelector<HTMLElement>('#done')!.focus({ preventScroll: true });
-    else this.focusNow(this.element.querySelector('#step-title') ? '#step-title' : 'h1');
+    const form = this.form();
+    if (form === 'steps' || form === 'csv') {
+      const target = form === 'steps' ? '#done' : '#csv-title';
+      this.element.querySelector<HTMLElement>(target)!.focus({ preventScroll: true });
+    } else this.focusNow(this.element.querySelector('#step-title') ? '#step-title' : 'h1');
   }
 }

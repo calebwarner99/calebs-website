@@ -1,0 +1,104 @@
+<h2 class="title is-4" id="csv-title" tabindex="-1">Import “{{ spending().fileName }}”</h2>
+
+@if (spending().names.length) {
+  <p class="block">
+    Accept replaces every Actual in this Review with the totals below. A Bucket that is not in the
+    file becomes $0. You can still correct the Actuals afterwards.
+  </p>
+  <p class="block">
+    The amounts are from {{ spending().amountColumn }}, and the Buckets from
+    {{ spending().bucketColumn }}.
+  </p>
+  @if (spending().skipped.length; as count) {
+    <p class="notification is-warning">
+      {{ count === 1 ? '1 row is' : count + ' rows are' }} skipped, and not in the totals. See the
+      list at the end.
+    </p>
+  }
+
+  @if (unknown().length) {
+    <section class="block" aria-labelledby="csv-unknown">
+      <h3 class="title is-5" id="csv-unknown">Names without a Bucket</h3>
+      <p class="block">
+        This Review has no Bucket with these names. Choose where each one goes.
+        @if (contents().earlier.failed) {
+          Your earlier choices could not be loaded, so they may not be filled in.
+        }
+      </p>
+      @for (name of unknown(); track name.key; let i = $index) {
+        <div class="field">
+          <label class="label" [for]="'csv-name-' + i">{{ name.name }} ({{ name.total }})</label>
+          <div class="select">
+            <select
+              #select
+              [id]="'csv-name-' + i"
+              required
+              (change)="choose(name.key, select.value)"
+            >
+              <option value="" disabled [selected]="name.choice === undefined">Choose…</option>
+              <option value="new" [selected]="name.choice === 'new'">Add as new</option>
+              <option value="ignore" [selected]="name.choice === 'ignore'">Ignore</option>
+              @if (buckets().length) {
+                <optgroup label="Buckets">
+                  @for (bucket of buckets(); track bucket.key) {
+                    <option [value]="bucket.key" [selected]="name.choice === bucket.key">
+                      {{ bucket.name }}
+                    </option>
+                  }
+                </optgroup>
+              }
+            </select>
+          </div>
+        </div>
+      }
+    </section>
+  }
+
+  <section class="block" aria-labelledby="csv-totals">
+    <h3 class="title is-5" id="csv-totals">New Actuals</h3>
+    <dl>
+      @for (row of rows(); track $index) {
+        <div>
+          <dt>{{ row.name }}{{ row.isNew ? ' (new)' : '' }}</dt>
+          <dd>{{ row.total }}</dd>
+        </div>
+      }
+    </dl>
+  </section>
+} @else {
+  <p class="notification is-danger" role="alert">
+    None of the rows in this file can be used, so there is nothing to import. The amounts are
+    expected in {{ spending().amountColumn }}, and the Buckets in {{ spending().bucketColumn }}.
+  </p>
+}
+
+@if (spending().names.length) {
+  <p class="block" role="status">{{ obstacle() }}</p>
+}
+<div class="buttons">
+  @if (spending().names.length) {
+    <button
+      type="button"
+      class="button is-primary"
+      [attr.aria-disabled]="!!obstacle()"
+      (click)="accept()"
+    >
+      Accept
+    </button>
+  }
+  <button type="button" class="button" (click)="cancelled.emit()">Go back</button>
+</div>
+
+@if (spending().skipped.length) {
+  <section class="block" aria-labelledby="csv-skipped">
+    <h3 class="title is-5" id="csv-skipped">Skipped rows</h3>
+    <ul>
+      @for (row of spending().skipped; track row.number) {
+        <li>
+          <p>Row {{ row.number }}: {{ row.reason }}</p>
+          <p class="raw">{{ row.text }}</p>
+        </li>
+      }
+    </ul>
+  </section>
+}

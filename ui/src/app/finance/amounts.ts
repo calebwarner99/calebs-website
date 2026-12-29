@@ -45,6 +45,17 @@ export function inCents(amount: Amount): bigint {
   return BigInt((amount ?? '0').replace('.', ''));
 }
 
+/** The other way around. */
+export function toAmount(cents: bigint): string {
+  const digits = String(cents < 0n ? -cents : cents).padStart(3, '0');
+  return `${cents < 0n ? '-' : ''}${digits.slice(0, -2)}.${digits.slice(-2)}`;
+}
+
+/** Whether the database can't hold it. */
+export function isTooLarge(cents: bigint): boolean {
+  return parseAmount(toAmount(cents)) === undefined;
+}
+
 export function totalOf(amounts: Amount[]): bigint {
   return amounts.reduce((sum, amount) => sum + inCents(amount), 0n);
 }

@@ -6,11 +6,20 @@ import { Review, ReviewSummary, savedForm } from './reviews';
 
 const REVIEWS_URL = `${environment.apiBaseUrl}/finance/reviews`;
 
+const MAPPINGS_URL = `${environment.apiBaseUrl}/finance/csv-mappings`;
+
 export const isNotFound = (error: unknown) =>
   error instanceof HttpErrorResponse && error.status === 404;
 
 export const isRejected = (error: unknown) =>
   error instanceof HttpErrorResponse && error.status === 400;
+
+/** What a name in a CSV stands for, in every Review: a Bucket by its name, or null to ignore it. */
+export interface CsvMapping {
+  /** In lower case. */
+  csvName: string;
+  bucket: string | null;
+}
 
 export interface ReviewStorage {
   /** The most recently edited first. A higher id was created later. */
@@ -21,6 +30,9 @@ export interface ReviewStorage {
   /** Replaces the whole Review. */
   update(id: number, review: Review): Promise<void>;
   delete(id: number): Promise<void>;
+  mappings(): Promise<CsvMapping[]>;
+  /** Adds these, or replaces the ones for the same names. */
+  saveMappings(mappings: readonly CsvMapping[]): Promise<void>;
 }
 
 /** Keeps Reviews in the backend's database. */
@@ -57,6 +69,14 @@ export class SavedReviews implements ReviewStorage {
     await this.write(() => this.http.delete(`${REVIEWS_URL}/${id}`));
   }
 
+  mappings() {
+    return this.read<CsvMapping[]>(MAPPINGS_URL);
+  }
+
+  async saveMappings(mappings: readonly CsvMapping[]) {
+    await this.write(() => this.http.put(MAPPINGS_URL, mappings));
+  }
+
   private async read<T>(url: string): Promise<T> {
     await this.lastWrite;
     return firstValueFrom(this.http.get<T>(url));
@@ -74,6 +94,7 @@ export class MemoryReviews implements ReviewStorage {
   /** The most recently edited last. */
   private readonly reviews = new Map<number, Review>();
   private lastId = 0;
+  private readonly mappingsByName = new Map<string, CsvMapping>();
 
   async list() {
     return [...this.reviews]
@@ -97,5 +118,13 @@ export class MemoryReviews implements ReviewStorage {
 
   async delete(id: number) {
     this.reviews.delete(id);
+  }
+
+  async mappings() {
+    return [...this.mappingsByName.values()];
+  }
+
+  async saveMappings(mappings: readonly CsvMapping[]) {
+    for (const mapping of mappings) this.mappingsByName.set(mapping.csvName, mapping);
   }
 }

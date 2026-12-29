@@ -1,0 +1,27 @@
+<ng-content />
+<div class="box drop-area">
+  <h3 class="title is-5">Import from a CSV</h3>
+  <div class="file">
+    <label class="file-label">
+      <input
+        #picker
+        class="file-input"
+        id="csv-file"
+        type="file"
+        accept=".csv,text/csv"
+        aria-describedby="csv-help"
+        (change)="pick(picker)"
+      />
+      <span class="file-cta">Choose a CSV</span>
+    </label>
+  </div>
+  <p id="csv-help">
+    Or drop it on this Step. It needs an Amount column, and one for the Bucket or Category. You see
+    the totals first, before anything changes. The file is read in your browser, and never sent or
+    stored.
+  </p>
+  <p role="status">{{ reading() ? 'Reading the file…' : '' }}</p>
+  @if (problem()) {
+    <p class="notification is-danger" role="alert">{{ problem() }}</p>
+  }
+</div>

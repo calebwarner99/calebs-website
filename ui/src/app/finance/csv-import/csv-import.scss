@@ -1,0 +1,14 @@
+@use '../../file-drop';
+
+:host {
+  display: block;
+}
+
+.drop-area {
+  margin-top: 1.5rem;
+}
+
+.notification {
+  margin-top: 0.75rem;
+  overflow-wrap: anywhere;
+}
