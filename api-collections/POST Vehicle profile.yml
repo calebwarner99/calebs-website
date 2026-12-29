@@ -1,0 +1,36 @@
+info:
+  name: POST Vehicle profile
+  type: http
+  seq: 6
+
+http:
+  method: POST
+  url: "{{base_url}}/vehicle/profiles"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "Sample profile",
+        "owner": {
+          "name": "Sample Owner",
+          "address1": "1 Example Street",
+          "address2": "",
+          "phone": "555-0100",
+          "email": "owner@example.com"
+        },
+        "vehicle": {
+          "make": "Sample Make",
+          "model": "Sample Model",
+          "year": "2020",
+          "licensePlate": "SAMPLE1",
+          "vin": "SAMPLEVIN"
+        }
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

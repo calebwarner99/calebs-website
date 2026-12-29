@@ -16,4 +16,9 @@ class JdbcUsers implements Users {
     public void createLocalUser() {
         jdbc.sql("INSERT INTO site_user (is_local) VALUES (true) ON CONFLICT DO NOTHING").update();
     }
+
+    @Override
+    public long localUserId() {
+        return jdbc.sql("SELECT id FROM site_user WHERE is_local").query(Long.class).single();
+    }
 }

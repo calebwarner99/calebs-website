@@ -39,4 +39,9 @@ class LocalModeConfig {
     ApplicationRunner createLocalUser(Users users) {
         return _ -> users.createLocalUser();
     }
+
+    @Bean
+    CurrentUser localUser(Users users) {
+        return users::localUserId;
+    }
 }
