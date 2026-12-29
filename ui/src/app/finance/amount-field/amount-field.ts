@@ -1,4 +1,4 @@
-import { Component, computed, input, output, signal } from '@angular/core';
+import { Component, computed, input, linkedSignal, output, signal } from '@angular/core';
 import { Amount, formatExact, formatRounded, inCents, isUnfinished, parseAmount } from '../amounts';
 import { AmountEntry } from '../reviews';
 
@@ -19,28 +19,34 @@ export class AmountField {
   readonly invalid = input<string>();
   readonly changed = output<AmountEntry>();
 
+  /** Ahead of the inputs, which change only with the next rendering. */
+  private readonly entry = linkedSignal<AmountEntry>(() => ({
+    amount: this.amount(),
+    invalid: this.invalid(),
+  }));
+
   /** What is in the field while it is being edited. */
   private readonly typed = signal<string | undefined>(undefined);
   private before: Amount = null;
 
   protected readonly text = computed(() => {
-    const amount = this.amount();
+    const { amount, invalid } = this.entry();
     const atRest = amount === null ? '' : formatRounded(inCents(amount));
-    return this.typed() ?? this.invalid() ?? atRest;
+    return this.typed() ?? invalid ?? atRest;
   });
 
   protected readonly error = computed(() => {
-    const invalid = this.invalid();
+    const { amount, invalid } = this.entry();
     if (invalid === undefined) return undefined;
     if (this.typed() !== undefined && isUnfinished(invalid)) return undefined;
-    const amount = this.amount();
     const kept = amount === null ? '' : ` Until then, ${formatExact(amount)} is kept.`;
     return `Enter an amount such as 1234.56 or -20.${kept}`;
   });
 
   protected startEditing(field: HTMLInputElement) {
-    this.before = this.amount();
-    const text = this.invalid() ?? this.amount() ?? '';
+    const { amount, invalid } = this.entry();
+    this.before = amount;
+    const text = invalid ?? amount ?? '';
     this.typed.set(text);
     // At once: what is typed before the next rendering would go into the rounded amount.
     field.value = text;
@@ -58,7 +64,8 @@ export class AmountField {
     this.typed.set(text);
     const amount = parseAmount(text);
     // Not the last valid one, which can be a part of what is typed now.
-    this.changed.emit(amount === undefined ? { amount: this.before, invalid: text } : { amount });
+    this.entry.set(amount === undefined ? { amount: this.before, invalid: text } : { amount });
+    this.changed.emit(this.entry());
   }
 
   protected stopEditing() {

@@ -9,6 +9,13 @@ const HEALTH = 'GET /actuator/health';
 /** Each applet that can save private data, with the control for it, which must not show. */
 const APPLETS = [
   {
+    name: 'Finance Review',
+    path: '/finance',
+    shows: 'Start month',
+    hides: 'Saved',
+    mayRequest: [] as string[],
+  },
+  {
     name: 'Vehicle Report',
     path: '/vehicle',
     shows: 'Maintenance date',
@@ -68,6 +75,35 @@ for (const { name, path, shows, hides, mayRequest } of APPLETS) {
     expect(others.filter((request) => !mayRequest.includes(request))).toEqual([]);
   });
 }
+
+test('Finance Review sends nothing that is entered, and says so', async ({ page }) => {
+  const requested = await serve(page);
+  await page.goto(SITE + '/finance');
+  await expect(page.getByText('Nothing you enter here is saved or sent anywhere.')).toBeVisible();
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Create Review').click();
+  await page.getByLabel('Savings').fill('1234.56');
+  await button('Net Worth').click();
+  await expect(page.getByText('$1,235')).toHaveCount(2);
+  await button('Notes').click();
+  await page.getByRole('textbox', { name: 'Notes' }).fill('Sample note');
+  await button('New Review').click();
+  await page.getByLabel('Review name').fill('Another');
+  await button('Create Review').click();
+  await page.getByLabel('Review', { exact: true }).selectOption({ index: 1 });
+  await expect(button('Notes, done')).toBeVisible();
+
+  const asked: string[] = [];
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.type());
+    return dialog.dismiss();
+  });
+  await page.getByRole('navigation').getByRole('link', { name: 'Punsite' }).click();
+  await page.close({ runBeforeUnload: true });
+  await expect.poll(() => asked).toEqual(['confirm', 'beforeunload']);
+  await expect(page.getByText('Saved', { exact: true })).toHaveCount(0);
+  expect(requested).toEqual([HEALTH]);
+});
 
 test('Workout Timer shows only built-in Workouts and Start, and runs one', async ({ page }) => {
   const requested = await serve(page);

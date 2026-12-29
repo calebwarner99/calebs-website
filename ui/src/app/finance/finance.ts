@@ -23,6 +23,7 @@ import { NotesStep } from './notes-step/notes-step';
 import { ReviewForm } from './review-form/review-form';
 import { isNotFound, MemoryReviews, ReviewStorage, SavedReviews } from './review-storage';
 import {
+  AmountEntry,
   invalidSteps,
   isDone,
   newReview,
@@ -239,6 +240,28 @@ export class Finance {
       i === this.stepIndex() ? { ...step, ...change } : step,
     );
     this.edit({ steps });
+  }
+
+  protected editBalance(
+    list: 'assets' | 'liabilities',
+    { index, entry }: { index: number; entry: AmountEntry },
+  ) {
+    const balances = this.review()![list].map((balance, i) =>
+      i === index ? { name: balance.name, ...entry } : balance,
+    );
+    this.edit({ [list]: balances });
+  }
+
+  protected editActual({ index, entry }: { index: number; entry: AmountEntry }) {
+    const buckets = this.review()!.buckets.map((bucket, i) =>
+      i === index ? { ...bucket, actual: entry.amount, invalid: entry.invalid } : bucket,
+    );
+    this.edit({ buckets });
+  }
+
+  protected tick({ index, ticked }: { index: number; ticked: boolean }) {
+    const items = this.step()!.items.map((item, i) => (i === index ? { ...item, ticked } : item));
+    this.editStep({ items });
   }
 
   protected async switchTo(picker: HTMLSelectElement) {

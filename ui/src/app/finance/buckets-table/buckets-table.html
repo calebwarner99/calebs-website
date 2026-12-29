@@ -25,7 +25,7 @@
                 [label]="'Actual for ' + row.name"
                 [amount]="row.actual"
                 [invalid]="row.invalid"
-                (changed)="edit(i, $event)"
+                (changed)="changed.emit({ index: i, entry: $event })"
               />
             }
           </td>

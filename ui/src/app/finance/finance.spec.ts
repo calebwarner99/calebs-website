@@ -130,6 +130,12 @@ describe('Finance Review', () => {
     await settle();
   }
 
+  /** Leaves the field or button that has the focus, which saves at once. */
+  async function leaveField() {
+    page.querySelector('nav button')!.dispatchEvent(new Event('focusout', { bubbles: true }));
+    await settle();
+  }
+
   async function pick(id: number) {
     const picker = page.querySelector<HTMLSelectElement>('#review')!;
     picker.focus();
@@ -613,6 +619,38 @@ describe('Finance Review', () => {
       ]);
       await reply(second);
       expect(status()).toBe('Saved');
+    });
+
+    it('keeps what is typed in one field and then the next, faster than the screen follows', async () => {
+      const review = newReview(JANUARY);
+      review.steps = [review.steps[0], review.steps[3], review.steps[4]];
+      await open({ ...review, liabilities: [] });
+      const typeAtOnce = (id: string, text: string) => {
+        input(id).focus();
+        input(id).value = text;
+        input(id).dispatchEvent(new Event('input'));
+      };
+      typeAtOnce('balance-0', '1');
+      typeAtOnce('balance-1', '2');
+      input('balance-0').focus();
+      expect(input('balance-0').value).toBe('1.00');
+      await settle();
+      await acceptSaves();
+      await acceptSaves();
+      await click('Buckets');
+      typeAtOnce('actual-0', '3');
+      typeAtOnce('actual-1', '4');
+      await settle();
+      await acceptSaves();
+      await acceptSaves();
+      await click('Checklist');
+      const boxes = page.querySelectorAll<HTMLInputElement>('[type=checkbox]');
+      boxes.forEach((box) => box.click());
+      await leaveField();
+      const { assets, buckets, steps } = request('PUT', '/1').request.body as Review;
+      expect(assets.map(({ amount }) => amount)).toEqual(['1.00', '2.00', null]);
+      expect(buckets.map(({ actual }) => actual)).toEqual(['3.00', '4.00', null, null]);
+      expect(steps[2].items.map(({ ticked }) => ticked)).toEqual([true, true]);
     });
 
     it('sends nothing for a change that was undone', async () => {

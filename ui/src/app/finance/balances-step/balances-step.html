@@ -6,7 +6,7 @@
         [fieldId]="'balance-' + i"
         [amount]="balance.amount"
         [invalid]="balance.invalid"
-        (changed)="edit(i, $event)"
+        (changed)="changed.emit({ index: i, entry: $event })"
       />
     </div>
   </div>

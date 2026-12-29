@@ -11,11 +11,6 @@ import { AmountEntry, Balance } from '../reviews';
 })
 export class BalancesStep {
   readonly balances = input.required<Balance[]>();
-  readonly changed = output<Balance[]>();
-
-  protected edit(index: number, entry: AmountEntry) {
-    this.changed.emit(
-      this.balances().map(({ name, ...kept }, i) => ({ name, ...(i === index ? entry : kept) })),
-    );
-  }
+  /** Not the whole list: until the next rendering the one here lacks what was just typed elsewhere. */
+  readonly changed = output<{ index: number; entry: AmountEntry }>();
 }

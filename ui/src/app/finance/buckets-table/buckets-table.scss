@@ -16,6 +16,11 @@ th {
 }
 
 @include mixins.tablet {
+  // Otherwise names break in the middle while other columns have room to spare.
+  tbody th {
+    width: 25%;
+  }
+
   app-amount-field {
     display: block;
     width: 9rem;
@@ -62,6 +67,8 @@ th {
     content: attr(data-label);
     // Not read out: the column header is.
     content: attr(data-label) / '';
+    color: var(--bulma-text);
+    font-weight: 400;
   }
 
   .status.is-blank {

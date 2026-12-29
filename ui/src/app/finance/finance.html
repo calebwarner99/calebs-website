@@ -77,7 +77,7 @@
     (cancelled)="closeForm()"
   />
 } @else if (review(); as review) {
-  <div class="columns review">
+  <div class="columns is-desktop review">
     <nav class="column is-narrow" aria-label="Steps">
       <ol>
         @for (item of steps(); track $index; let i = $index) {
@@ -106,13 +106,13 @@
               @case ('ASSETS') {
                 <app-balances-step
                   [balances]="review.assets"
-                  (changed)="edit({ assets: $event })"
+                  (changed)="editBalance('assets', $event)"
                 />
               }
               @case ('LIABILITIES') {
                 <app-balances-step
                   [balances]="review.liabilities"
-                  (changed)="edit({ liabilities: $event })"
+                  (changed)="editBalance('liabilities', $event)"
                 />
               }
               @case ('NET_WORTH') {
@@ -122,11 +122,11 @@
                 <app-buckets-table
                   [buckets]="review.buckets"
                   [months]="review"
-                  (changed)="edit({ buckets: $event })"
+                  (changed)="editActual($event)"
                 />
               }
               @case ('CHECKLIST') {
-                <app-checklist-step [items]="step.items" (changed)="editStep({ items: $event })" />
+                <app-checklist-step [items]="step.items" (changed)="tick($event)" />
               }
               @case ('NOTES') {
                 <app-notes-step

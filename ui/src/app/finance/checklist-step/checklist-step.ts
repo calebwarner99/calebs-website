@@ -8,9 +8,6 @@ import { ChecklistItem } from '../reviews';
 })
 export class ChecklistStep {
   readonly items = input.required<ChecklistItem[]>();
-  readonly changed = output<ChecklistItem[]>();
-
-  protected tick(index: number, ticked: boolean) {
-    this.changed.emit(this.items().map((item, i) => (i === index ? { ...item, ticked } : item)));
-  }
+  /** Not the whole list: until the next rendering the one here lacks what was just typed elsewhere. */
+  readonly changed = output<{ index: number; ticked: boolean }>();
 }

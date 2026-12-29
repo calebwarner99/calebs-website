@@ -17,7 +17,8 @@ export class BucketsTable {
   readonly buckets = input.required<Bucket[]>();
   readonly months = input.required<MonthRange>();
   readonly readonly = input(false);
-  readonly changed = output<Bucket[]>();
+  /** Not the whole list: until the next rendering the one here lacks what was just typed elsewhere. */
+  readonly changed = output<{ index: number; entry: AmountEntry }>();
 
   protected readonly rows = computed(() =>
     this.buckets().map((bucket) => ({
@@ -28,12 +29,4 @@ export class BucketsTable {
       status: statusOf(bucket, this.months()),
     })),
   );
-
-  protected edit(index: number, { amount, invalid }: AmountEntry) {
-    this.changed.emit(
-      this.buckets().map((bucket, i) =>
-        i === index ? { ...bucket, actual: amount, invalid } : bucket,
-      ),
-    );
-  }
 }
