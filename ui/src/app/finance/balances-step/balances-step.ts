@@ -1,6 +1,7 @@
 import { Component, input, output } from '@angular/core';
 import { AmountField } from '../amount-field/amount-field';
-import { AmountEntry, Balance } from '../reviews';
+import { OpenReview } from '../entries';
+import { AmountEntry } from '../reviews';
 
 /** The Assets or the Liabilities, with a field for the amount of each. */
 @Component({
@@ -10,7 +11,7 @@ import { AmountEntry, Balance } from '../reviews';
   templateUrl: './balances-step.html',
 })
 export class BalancesStep {
-  readonly balances = input.required<Balance[]>();
+  readonly balances = input.required<OpenReview['assets']>();
   /** Not the whole list: until the next rendering the one here lacks what was just typed elsewhere. */
-  readonly changed = output<{ index: number; entry: AmountEntry }>();
+  readonly changed = output<{ key: number; entry: AmountEntry }>();
 }

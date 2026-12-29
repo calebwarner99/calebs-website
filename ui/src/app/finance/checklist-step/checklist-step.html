@@ -1,10 +1,10 @@
-@for (item of items(); track $index; let i = $index) {
+@for (item of items(); track item.key) {
   <label>
     <input
       #box
       type="checkbox"
       [checked]="item.ticked"
-      (change)="changed.emit({ index: i, ticked: box.checked })"
+      (change)="changed.emit({ key: item.key, ticked: box.checked })"
     />
     <span>{{ item.name }}</span>
   </label>

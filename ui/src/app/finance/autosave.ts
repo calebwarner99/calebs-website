@@ -1,5 +1,5 @@
 import { computed, Signal, signal } from '@angular/core';
-import { isNotFound, ReviewStorage } from './review-storage';
+import { isNotFound, isRejected, ReviewStorage } from './review-storage';
 import { Review, savedForm } from './reviews';
 
 /** Long enough that typing a number is one save. */
@@ -11,8 +11,11 @@ const contentOf = (review: Review | undefined) => review && JSON.stringify(saved
 export class Autosave {
   /** Undefined while the Review has never been saved. */
   readonly id = signal<number | undefined>(undefined);
-  /** Why the last attempt failed. "gone" means that the Review was deleted somewhere else. */
-  readonly problem = signal<'failed' | 'gone' | undefined>(undefined);
+  /**
+   * Why the last attempt failed. "gone" means that the Review was deleted somewhere else, and "rejected" that
+   * trying again is of no use before something changes.
+   */
+  readonly problem = signal<'failed' | 'gone' | 'rejected' | undefined>(undefined);
   readonly saving = signal(false);
 
   /** What the storage holds for sure. Unknown from before a request until it is known to have worked. */
@@ -110,8 +113,10 @@ export class Autosave {
         this.saved.set(contentOf(review));
         this.problem.set(undefined);
       } catch (error) {
-        this.problem.set(id !== undefined && isNotFound(error) ? 'gone' : 'failed');
-        return;
+        if (id !== undefined && isNotFound(error)) this.problem.set('gone');
+        else this.problem.set(isRejected(error) ? 'rejected' : 'failed');
+        // What was refused may have been corrected meanwhile. The same content is never sent again here.
+        if (this.problem() !== 'rejected' || contentOf(this.review()) === contentOf(review)) return;
       } finally {
         this.saving.set(false);
       }

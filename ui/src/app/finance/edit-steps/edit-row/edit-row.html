@@ -1,0 +1,48 @@
+<div class="fields">
+  <div class="name">
+    <label class="label" [for]="fieldId()">{{ label() }}</label>
+    <input
+      #field
+      class="input"
+      autocomplete="off"
+      [class.is-danger]="isError()"
+      [attr.aria-invalid]="isError()"
+      [attr.aria-describedby]="message() ? fieldId() + '-error' : null"
+      [id]="fieldId()"
+      [value]="text()"
+      (focus)="start()"
+      (blur)="focused.set(false)"
+      (input)="renamed.emit(field.value)"
+    />
+    @if (message()) {
+      <p
+        class="help"
+        [class.is-danger]="isError()"
+        [attr.role]="isError() ? 'alert' : null"
+        [id]="fieldId() + '-error'"
+      >
+        {{ message() }}
+      </p>
+    }
+  </div>
+  <ng-content />
+</div>
+<div class="buttons">
+  <button
+    type="button"
+    class="button move-up"
+    [attr.aria-disabled]="first()"
+    (click)="moved.emit(-1)"
+  >
+    Move up
+  </button>
+  <button
+    type="button"
+    class="button move-down"
+    [attr.aria-disabled]="last()"
+    (click)="moved.emit(1)"
+  >
+    Move down
+  </button>
+  <button type="button" class="button remove" (click)="removed.emit()">Remove</button>
+</div>

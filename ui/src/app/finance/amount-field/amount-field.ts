@@ -11,8 +11,8 @@ import {
 import { AmountEntry } from '../reviews';
 
 /**
- * An amount that may be negative or blank. It shows whole dollars, and cents while it is being edited. An
- * amount that is not valid leaves the one from before in place.
+ * An amount that may be blank, and negative unless `minZero`. It shows whole dollars, and cents while it is
+ * being edited. An amount that is not valid leaves the one from before in place.
  */
 @Component({
   selector: 'app-amount-field',
@@ -23,6 +23,8 @@ export class AmountField {
   /** For a field without a label element. */
   readonly label = input<string>();
   readonly amount = input.required<Amount>();
+  /** Whether it can't be negative, as for a Target. */
+  readonly minZero = input(false);
   /** What was typed, if that is not valid. */
   readonly invalid = input<string>();
   readonly changed = output<AmountEntry>();
@@ -46,9 +48,11 @@ export class AmountField {
   protected readonly error = computed(() => {
     const { amount, invalid } = this.entry();
     if (invalid === undefined) return undefined;
-    if (this.typed() !== undefined && isUnfinished(invalid)) return undefined;
+    const isNegative = parseAmount(invalid) !== undefined;
+    if (!isNegative && this.typed() !== undefined && isUnfinished(invalid)) return undefined;
+    const problem = isNegative ? 'Enter zero or more.' : explainInvalid(invalid);
     const kept = amount === null ? '' : ` Until then, ${formatExact(amount)} is kept.`;
-    return `${explainInvalid(invalid)}${kept}`;
+    return `${problem}${kept}`;
   });
 
   protected startEditing(field: HTMLInputElement) {
@@ -70,7 +74,8 @@ export class AmountField {
 
   protected edit(text: string) {
     this.typed.set(text);
-    const amount = parseAmount(text);
+    const parsed = parseAmount(text);
+    const amount = this.minZero() && parsed?.startsWith('-') ? undefined : parsed;
     // Not the last valid one, which can be a part of what is typed now.
     this.entry.set(amount === undefined ? { amount: this.before, invalid: text } : { amount });
     this.changed.emit(this.entry());

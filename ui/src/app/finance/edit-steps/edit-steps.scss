@@ -1,0 +1,19 @@
+.entries {
+  margin-top: 1rem;
+  padding-inline-start: 0.75rem;
+  border-inline-start: 2px solid var(--bulma-border);
+}
+
+.entry {
+  margin-bottom: 1rem;
+}
+
+.target {
+  flex: 0 1 11rem;
+  min-width: 0;
+}
+
+// Focused only to bring what is in it into view and to screen readers.
+h2:focus {
+  outline: none;
+}

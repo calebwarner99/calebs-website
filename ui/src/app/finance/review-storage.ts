@@ -9,6 +9,9 @@ const REVIEWS_URL = `${environment.apiBaseUrl}/finance/reviews`;
 export const isNotFound = (error: unknown) =>
   error instanceof HttpErrorResponse && error.status === 404;
 
+export const isRejected = (error: unknown) =>
+  error instanceof HttpErrorResponse && error.status === 400;
+
 export interface ReviewStorage {
   /** The most recently edited first. A higher id was created later. */
   list(): Promise<ReviewSummary[]>;

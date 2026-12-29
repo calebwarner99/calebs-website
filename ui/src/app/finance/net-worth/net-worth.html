@@ -1,8 +1,12 @@
-<dl>
-  @for (figure of figures(); track figure.label) {
-    <div [class.main]="figure.main">
-      <dt>{{ figure.label }}</dt>
-      <dd>{{ figure.amount }}</dd>
-    </div>
-  }
-</dl>
+@if (figures().length) {
+  <dl>
+    @for (figure of figures(); track figure.label) {
+      <div [class.main]="figure.main">
+        <dt>{{ figure.label }}</dt>
+        <dd>{{ figure.amount }}</dd>
+      </div>
+    }
+  </dl>
+} @else {
+  <p>This Review has no Assets or Liabilities.</p>
+}
