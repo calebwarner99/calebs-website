@@ -1,0 +1,37 @@
+@use 'bulma/sass/utilities/css-variables' as cv;
+
+:host {
+  display: block;
+}
+
+.drop-area {
+  border: 2px dashed cv.getVar('border');
+}
+
+:host(.dragging) .drop-area {
+  border-color: cv.getVar('link');
+}
+
+// Or it would cut off the outline below.
+.file-label {
+  overflow: visible;
+}
+
+// The input itself is invisible.
+.file-input:focus-visible + .file-cta {
+  outline: 2px solid cv.getVar('link');
+  outline-offset: 2px;
+}
+
+li {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.name,
+.notification {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

@@ -1,64 +1,32 @@
-import { readFile } from 'node:fs/promises';
 import { expect, Locator, Page, test } from '@playwright/test';
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-
-const LETTER = { width: 612, height: 792 };
-
-/** Generates the Report and reads it back as an Owner's PDF viewer would. */
-async function generate(page: Page) {
-  const downloading = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Generate Report' }).click();
-  const download = await downloading;
-  const pdf = await getDocument({
-    data: new Uint8Array(await readFile(await download.path())),
-    // Font names, for one.
-    fontExtraProperties: true,
-  }).promise;
-  const pages = [];
-  for (let number = 1; number <= pdf.numPages; number++) {
-    const pdfPage = await pdf.getPage(number);
-    const { width, height } = pdfPage.getViewport({ scale: 1 });
-    // Loads the fonts, so that their names can be read.
-    await pdfPage.getOperatorList();
-    const items = (await pdfPage.getTextContent()).items.filter((item) => 'str' in item);
-    pages.push({
-      size: { width, height },
-      rightEdge: Math.max(...items.map((item) => item.transform[4] + item.width)),
-      lines: items
-        .map(({ str, hasEOL }) => str + (hasEOL ? '\n' : ''))
-        .join('')
-        .split('\n'),
-      fontOf: (text: string): string => {
-        const { fontName } = items.find(({ str }) => str.includes(text))!;
-        return pdfPage.commonObjs.get(fontName).name;
-      },
-    });
-  }
-  return { filename: download.suggestedFilename(), pages };
-}
+import { generate, LETTER } from './report.js';
+import { pdf } from './sample-files.js';
 
 /**
- * Watches from now on for scripts holding the PDF library, told by its code: file names differ with
- * how the dev server bundles. The returned function resolves to the URLs of those loaded so far.
+ * Watches from now on for scripts holding the PDF libraries, told by their code: file names differ
+ * with how the dev server bundles. The returned function resolves to the libraries loaded so far.
  */
-function watchPdfLibrary(page: Page) {
-  const scripts: Promise<{ url: string; code: string }>[] = [];
+function watchPdfLibraries(page: Page) {
+  const scripts: Promise<string>[] = [];
   page.on('response', (response) => {
     if (response.request().resourceType() !== 'script') return;
-    scripts.push(response.text().then((code) => ({ url: response.url(), code })));
+    scripts.push(response.text());
   });
   return async () => {
     const loaded = await Promise.all(scripts);
     // Or finding no library would prove nothing.
     expect(loaded).not.toEqual([]);
-    return loaded.filter(({ code }) => code.includes('PDFDocument')).map(({ url }) => url);
+    // Text that only the code of the library itself has.
+    return Object.entries({ pdfmake: 'PDFKit', 'pdf-lib': 'github.com/Hopding/pdf-lib' })
+      .filter(([, text]) => loaded.some((code) => code.includes(text)))
+      .map(([library]) => library);
   };
 }
 
 const row = (page: Page, name: string) => page.getByRole('group', { name });
 
 test('downloads the Report, keeping everything on the device', async ({ page }) => {
-  const pdfLibrary = watchPdfLibrary(page);
+  const pdfLibraries = watchPdfLibraries(page);
   await page.goto('/vehicle');
   await page.waitForLoadState('networkidle');
   const requests: string[] = [];
@@ -85,12 +53,18 @@ test('downloads the Report, keeping everything on the device', async ({ page }) 
   await row(page, 'Part 2').getByLabel('Notes').fill('No charge');
   await page.getByLabel('Signature text').fill('Sample Signature');
   await page.getByLabel('Signature date', { exact: true }).fill('2026-02-01');
-  expect(await pdfLibrary()).toEqual([]);
+  await page.getByLabel('Choose files').setInputFiles({
+    name: 'example.pdf',
+    mimeType: 'application/pdf',
+    buffer: pdf([{}]),
+  });
+  await expect(page.getByRole('button', { name: 'Remove example.pdf' })).toBeVisible();
+  expect(await pdfLibraries()).toEqual([]);
 
   const { filename, pages } = await generate(page);
 
   expect(filename).toBe('2026-01-31 Maintenance Record.pdf');
-  expect(pages).toHaveLength(1);
+  expect(pages).toHaveLength(2);
   expect(pages[0].size).toEqual(LETTER);
   const lines = pages[0].lines.filter((line) => line.trim());
   expect(lines).toEqual([
@@ -116,8 +90,7 @@ test('downloads the Report, keeping everything on the device', async ({ page }) 
   ]);
   expect(pages[0].fontOf('Sample Signature')).toContain('DancingScript');
 
-  const loaded = await pdfLibrary();
-  expect(loaded).not.toEqual([]);
+  expect(await pdfLibraries()).toEqual(['pdfmake', 'pdf-lib']);
   expect(requests.filter((url) => /sample|12345|example/i.test(url))).toEqual([]);
   expect(await page.context().storageState()).toEqual({
     cookies: [],
