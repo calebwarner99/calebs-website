@@ -17,7 +17,7 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 - Sign-in: Google only, through Spring Security (`docs/adr/0003-google-sign-in-only.md`). Not added yet.
 - UI test and format: Vitest, jsdom, Prettier.
 - Backend: Java 25, Spring Boot 4.2 (Web MVC, Validation, Actuator), Maven 3.10 multi-module. Tests: Spring Boot test starters.
-- Database: PostgreSQL. Neon (prod), Docker `postgres:18` (local). Flyway owns the schema; Spring Data JDBC reads it (`docs/adr/0001-spring-data-jdbc.md`).
+- Database: PostgreSQL. Neon (prod), Docker `postgres:18` (local). Flyway owns the schema; Spring Data JDBC repositories read data without a user, and `JdbcClient` SQL private data (`docs/adr/0001-spring-data-jdbc.md`).
 - Hosting: Cloudflare Workers with static assets (UI, `ui/wrangler.jsonc`), Render with Docker (backend, Eclipse Temurin 25), Cloudflare DNS.
 
 ## Commands
@@ -27,6 +27,7 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 - Run the Site: `dev.cmd test` (test database, UI `:4201`, backend `:8081`). Plain `dev.cmd` is for the maintainer only
 - UI: `npx ng build`, `npx ng test --watch=false` (in `ui/`)
 - E2E: `npx playwright test` (in `e2e/`)
+- Production build, saving off: `npx playwright test --config playwright.production.config.ts` (in `e2e/`)
 - Sonar: `node scripts/sonar.mjs` (needs `SONAR_TOKEN` in `.env`: see `README.md`)
 - Backup and restore tests: `node --test "scripts/backups/*.test.mjs"` (needs Docker; own containers and throwaway keys)
 - All local checks: `node scripts/local-checks.mjs`
@@ -58,6 +59,7 @@ Before opening a pull request, when code changed and something could have broken
 - Applets are packages (`xyz.calebwarner.{punsite,workout,vehicle,finance}`), not modules. UI: one lazy route per applet under `ui/src/app/`.
 - Endpoints that must exist only in local mode go in a controller marked `@LocalOnly`, with paths of its own. With local mode off they return 404.
 - Private data refers to `site_user (id)`.
+- Private data: `@LocalOnly` controllers get the user from `CurrentUser`, every query checks it, and another user's data returns 404. Text in requests is `@StorableText`, and names `@VisibleName`. Example: `VehicleProfileController`.
 - No `/api` prefix or context path: `GET /punsite/puns/{id}`.
 - Maven lives only under `backend/`. Versions are managed in `backend/pom.xml`.
 

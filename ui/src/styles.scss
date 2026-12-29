@@ -19,6 +19,10 @@
 @forward 'bulma/sass/components/navbar';
 @forward 'bulma/sass/form/file';
 @forward 'bulma/sass/form/input-textarea';
+// The colors are not in use, and take 4 kB.
+@forward 'bulma/sass/form/select' with (
+  $select-colors: ()
+);
 @forward 'bulma/sass/form/tools';
 @forward 'bulma/sass/grid/columns';
 @forward 'bulma/sass/layout/section';

@@ -50,6 +50,11 @@ const checks = [
     minutes: 10,
   },
   {
+    name: 'e2e-production',
+    directory: 'e2e',
+    command: 'npx --no -- playwright test --config playwright.production.config.ts --forbid-only',
+  },
+  {
     name: 'image',
     directory: '.',
     command: 'docker build -f backend/app/Dockerfile backend/',

@@ -9,6 +9,8 @@ const UI = 'http://localhost:4201';
 
 export default defineConfig({
   testDir: './tests',
+  // See playwright.production.config.ts.
+  testIgnore: 'production/**',
   forbidOnly: CI,
   retries: CI ? 1 : 0,
   reporter: [['list'], ['html', { open: 'never' }]],

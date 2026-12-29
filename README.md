@@ -105,6 +105,8 @@ Local mode is for saving private data on your own machine, with no sign-in ([why
 | Requests with a `Host` other than this machine | Accepted | Rejected (403) |
 | Database on another machine | Accepted | Backend refuses to start |
 
+Private data saved so far: Vehicle profiles. Code for private data copies their shape: `@LocalOnly` controllers get the user from `CurrentUser`, and every query checks that user.
+
 The UI does not ask the backend which mode it is in: `savingAvailable` in `ui/src/environments/` is on for development and E2E, and off for production.
 
 ### Backups
@@ -275,6 +277,12 @@ npx playwright test
 
 A failed run keeps a report: `npx playwright show-report`.
 
+What must not be on the public Site is checked on a real production build: that nothing for saving private data shows or is sent. It needs no backend or Docker, and never reaches the public one. When an applet starts saving, add it to `e2e/tests/production/saving-off.spec.ts`:
+
+```sh
+npx playwright test --config playwright.production.config.ts
+```
+
 The `browser-reviewer` agent (`.claude/agents/`) tries a change in a headless browser through Playwright MCP and reports console errors, network errors and broken behavior without editing. With `dev.cmd test` running, ask Claude Code to use it, or from the repo root:
 
 ```sh
@@ -285,7 +293,7 @@ Install its browser first, and again after updating the version in the agent fil
 
 ### Local checks
 
-`node scripts/local-checks.mjs` runs the hook tests, backup and restore tests, lockfile checks, formatting check, E2E type check, UI build, tests, mutation tests, E2E tests, Docker image build and Sonar, and ends in PASS or FAIL. It needs what each of those needs, above and below. A check that hangs is stopped and fails. In Claude Code, `/local-checks` runs the script and the browser review, as the change needs. A hook (`.claude/settings.json`, needs Node) stops the first `gh pr create` for each commit as a reminder; running it again goes through.
+`node scripts/local-checks.mjs` runs the hook tests, backup and restore tests, lockfile checks, formatting check, E2E type check, UI build, tests, mutation tests, E2E tests (also on the production build), Docker image build and Sonar, and ends in PASS or FAIL. It needs what each of those needs, above and below. A check that hangs is stopped and fails. In Claude Code, `/local-checks` runs the script and the browser review, as the change needs. A hook (`.claude/settings.json`, needs Node) stops the first `gh pr create` for each commit as a reminder; running it again goes through.
 
 ## Deploy
 

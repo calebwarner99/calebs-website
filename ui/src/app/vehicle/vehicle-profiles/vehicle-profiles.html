@@ -1,0 +1,64 @@
+@if (list.hasValue()) {
+  <div class="field">
+    <label class="label" for="vehicle-profile">Vehicle profile</label>
+    <div class="control picker">
+      <div class="select">
+        <select
+          #picker
+          id="vehicle-profile"
+          [attr.aria-disabled]="!!busy() && busy() !== 'pick'"
+          (change)="pick(picker)"
+        >
+          <option value="" [selected]="!picked()">None</option>
+          @for (profile of profiles(); track profile.id) {
+            <option [value]="profile.id" [selected]="profile.id === picked()?.id">
+              {{ profile.name }}
+            </option>
+          }
+        </select>
+      </div>
+      <app-load-status [resource]="loadingProfile" failedMessage="" />
+    </div>
+  </div>
+  <div class="buttons">
+    <button
+      type="button"
+      class="button"
+      [class.is-loading]="busy() === 'create'"
+      [attr.aria-disabled]="!!busy()"
+      (click)="saveAsNew()"
+    >
+      Save as new
+    </button>
+    <button
+      type="button"
+      class="button needs-picked"
+      [class.is-loading]="busy() === 'update'"
+      [attr.aria-disabled]="!!busy()"
+      [disabled]="!picked()"
+      (click)="update()"
+    >
+      Update
+    </button>
+    <button
+      type="button"
+      class="button needs-picked"
+      [class.is-loading]="busy() === 'delete'"
+      [attr.aria-disabled]="!!busy()"
+      [disabled]="!picked()"
+      (click)="delete()"
+    >
+      Delete
+    </button>
+  </div>
+  <p role="status">
+    @if (showsSaved()) {
+      Saved “{{ picked()?.name }}”.
+    }
+  </p>
+  @if (failure()) {
+    <p class="notification is-danger" role="alert">{{ failure() }}</p>
+  }
+} @else {
+  <app-load-status [resource]="list" failedMessage="Could not load the Vehicle profiles." />
+}

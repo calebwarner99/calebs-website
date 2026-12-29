@@ -10,8 +10,10 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Sets nothing, so it also covers that local mode is off by default. */
@@ -31,6 +33,11 @@ class LocalModeOffTests {
         mvc.perform(get("/local-only-test")).andExpect(status().isNotFound());
         mvc.perform(post("/local-only-test")).andExpect(status().isNotFound());
         mvc.perform(post("/backups")).andExpect(status().isNotFound());
+        mvc.perform(get("/vehicle/profiles")).andExpect(status().isNotFound());
+        mvc.perform(post("/vehicle/profiles")).andExpect(status().isNotFound());
+        mvc.perform(get("/vehicle/profiles/1")).andExpect(status().isNotFound());
+        mvc.perform(put("/vehicle/profiles/1")).andExpect(status().isNotFound());
+        mvc.perform(delete("/vehicle/profiles/1")).andExpect(status().isNotFound());
     }
 
     @Test
