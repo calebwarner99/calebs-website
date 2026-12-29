@@ -1,0 +1,15 @@
+:host {
+  display: block;
+  max-width: 30rem;
+}
+
+.input {
+  // The month picker follows this, not the page's theme.
+  color-scheme: dark;
+}
+
+// Looks as Bulma's disabled controls do, but keeps its focus.
+[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}

@@ -1,0 +1,51 @@
+@if (buckets().length) {
+  <!-- Each amount has its own label: for screen readers, and on phones for everyone. -->
+  <div class="row titles" aria-hidden="true">
+    <span>Bucket</span>
+    <div class="figures">
+      <span>Monthly Target</span>
+      <span>Target for the Review</span>
+      <span>Actual</span>
+      <span>Status</span>
+    </div>
+  </div>
+  @for (row of rows(); track $index; let i = $index) {
+    <div class="row" role="group" [attr.aria-labelledby]="'bucket-' + i">
+      <p class="name" [id]="'bucket-' + i">{{ row.name }}</p>
+      <dl class="figures">
+        <div>
+          <dt>Monthly Target</dt>
+          <dd>{{ row.monthlyTarget }}</dd>
+        </div>
+        <div>
+          <dt>Target for the Review</dt>
+          <dd>{{ row.reviewTarget }}</dd>
+        </div>
+        <div>
+          <dt>Actual</dt>
+          <dd>
+            @if (readonly()) {
+              {{ row.shownActual }}
+            } @else {
+              <app-amount-field
+                [fieldId]="'actual-' + i"
+                [label]="'Actual for ' + row.name"
+                [amount]="row.actual"
+                [invalid]="row.invalid"
+                (changed)="changed.emit({ index: i, entry: $event })"
+              />
+            }
+          </dd>
+        </div>
+        @if (row.status) {
+          <div>
+            <dt>Status</dt>
+            <dd [class.is-over]="row.status === 'Over Target'">{{ row.status }}</dd>
+          </div>
+        }
+      </dl>
+    </div>
+  }
+} @else {
+  <p>There are no Buckets.</p>
+}

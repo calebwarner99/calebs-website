@@ -1,0 +1,15 @@
+@for (balance of balances(); track $index; let i = $index) {
+  <div class="field">
+    <label class="label" [for]="'balance-' + i">{{ balance.name }}</label>
+    <div class="control">
+      <app-amount-field
+        [fieldId]="'balance-' + i"
+        [amount]="balance.amount"
+        [invalid]="balance.invalid"
+        (changed)="changed.emit({ index: i, entry: $event })"
+      />
+    </div>
+  </div>
+} @empty {
+  <p>There is nothing to fill in here.</p>
+}

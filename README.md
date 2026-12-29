@@ -105,9 +105,11 @@ Local mode is for saving private data on your own machine, with no sign-in ([why
 | Requests with a `Host` other than this machine | Accepted | Rejected (403) |
 | Database on another machine | Accepted | Backend refuses to start |
 
-Private data saved so far: Vehicle profiles, and each user's own Workouts. Code for private data copies their shape: `@LocalOnly` controllers get the user from `CurrentUser`, and every query checks that user. Workouts are read at a public path, `/workout/workouts`, which returns only built-in ones with local mode off. They are saved at a local-only one, `/workout/my-workouts`.
+Private data saved so far: Reviews, Vehicle profiles, and each user's own Workouts. Code for private data copies their shape: `@LocalOnly` controllers get the user from `CurrentUser`, and every query checks that user. Workouts are read at a public path, `/workout/workouts`, which returns only built-in ones with local mode off. They are saved at a local-only one, `/workout/my-workouts`.
 
 The UI does not ask the backend which mode it is in: `savingAvailable` in `ui/src/environments/` is on for development and E2E, and off for production.
+
+Finance Review works on the public Site too, but keeps Reviews only in the tab's memory: nothing is sent, and leaving loses them. In local mode it saves by itself about a second after a change, or when a field is left. Amounts travel as text, such as `"1234.50"`, because JavaScript's numbers can't hold every cent. An amount that is not valid is not saved: the one from before stays.
 
 ### Backups
 

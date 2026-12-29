@@ -1,9 +1,446 @@
-import { Component } from '@angular/core';
+import {
+  afterNextRender,
+  afterRenderEffect,
+  ChangeDetectorRef,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  Injector,
+  OnInit,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { environment } from '../../environments/environment';
+import { warnBeforeLeaving } from '../leave-warning';
+import { LoadStatus } from '../load-status/load-status';
+import { Autosave } from './autosave';
+import { BalancesStep } from './balances-step/balances-step';
+import { BucketsTable } from './buckets-table/buckets-table';
+import { ChecklistStep } from './checklist-step/checklist-step';
+import { defaultName, thisMonth } from './months';
+import { NetWorth } from './net-worth/net-worth';
+import { NotesStep } from './notes-step/notes-step';
+import { ReviewForm } from './review-form/review-form';
+import { isNotFound, MemoryReviews, ReviewStorage, SavedReviews } from './review-storage';
+import {
+  AmountEntry,
+  invalidSteps,
+  isDone,
+  newReview,
+  Review,
+  ReviewDetails,
+  ReviewSummary,
+  Step,
+} from './reviews';
+import { SummaryStep } from './summary-step/summary-step';
 
 @Component({
-  imports: [],
+  // Leaving a field saves at once, so that going elsewhere right after finds everything saved.
+  host: { '(focusout)': 'autosave.hurry()' },
+  imports: [
+    BalancesStep,
+    BucketsTable,
+    ChecklistStep,
+    LoadStatus,
+    NetWorth,
+    NotesStep,
+    ReviewForm,
+    SummaryStep,
+  ],
   selector: 'app-finance',
   styleUrl: './finance.scss',
   templateUrl: './finance.html',
 })
-export class Finance {}
+export class Finance implements OnInit {
+  private readonly injector = inject(Injector);
+  private readonly changeDetector = inject(ChangeDetectorRef);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly reviewForm = viewChild(ReviewForm);
+
+  protected readonly savingAvailable = environment.savingAvailable;
+  private readonly storage: ReviewStorage = this.savingAvailable
+    ? inject(SavedReviews)
+    : new MemoryReviews();
+
+  protected readonly review = signal<Review | undefined>(undefined);
+  protected readonly autosave = new Autosave(this.review, this.storage);
+  /** Every Review but the open one. */
+  private readonly others = signal<ReviewSummary[]>([]);
+  /** The form that takes the place of the Steps. */
+  protected readonly form = signal<'create' | 'details' | undefined>(undefined);
+
+  protected readonly loading = signal(false);
+  private readonly loadError = signal<Error | undefined>(undefined);
+  protected readonly loadStatus = {
+    isLoading: this.loading,
+    error: this.loadError,
+    reload: () => {
+      // Retry goes away once it worked, and the focus with it.
+      void this.load().then(() => this.recoverFocus());
+      return true;
+    },
+  };
+
+  protected readonly busy = signal<'switch' | 'create' | 'delete' | undefined>(undefined);
+  /** For the same status while another Review loads as while the first does. */
+  protected readonly switchStatus = {
+    isLoading: computed(() => this.busy() === 'switch'),
+    error: signal(undefined),
+    reload: () => false,
+  };
+  /** The latest choice of a Review. One from before it no longer opens anything. */
+  private latestSwitch = 0;
+  protected readonly failure = signal('');
+  protected readonly notice = signal('');
+
+  /** The newest months first. A Review that was never saved has no id. */
+  protected readonly options = computed(() => {
+    const open = this.review();
+    const all: (ReviewDetails & { id?: number })[] = [...this.others()];
+    if (open) all.push({ ...open, id: this.autosave.id() });
+    return all
+      .sort(
+        (a, b) =>
+          b.startMonth.localeCompare(a.startMonth) ||
+          b.endMonth.localeCompare(a.endMonth) ||
+          (b.id ?? Infinity) - (a.id ?? Infinity),
+      )
+      .map(({ id, name, startMonth, endMonth }) => ({
+        id,
+        label:
+          name === defaultName({ startMonth, endMonth })
+            ? name
+            : `${name} (${startMonth} to ${endMonth})`,
+      }));
+  });
+
+  /** What the form starts from. */
+  protected readonly details = computed<ReviewDetails>(() => {
+    if (this.form() === 'details') return this.review()!;
+    const months = { startMonth: thisMonth(), endMonth: thisMonth() };
+    return { ...months, name: defaultName(months) };
+  });
+
+  protected readonly stepIndex = signal(0);
+  protected readonly step = computed(() => this.review()?.steps[this.stepIndex()]);
+  protected readonly steps = computed(() => {
+    const review = this.review();
+    return (review?.steps ?? []).map((step) => ({
+      title: step.title,
+      done: isDone(review!, step),
+    }));
+  });
+  private readonly opened = signal(0);
+  /** Changes with what is on screen, so that no field is reused for something else, with what is typed in it. */
+  protected readonly screens = computed(() => [{ key: `${this.opened()}-${this.stepIndex()}` }]);
+
+  protected readonly invalidSteps = computed(() => {
+    const review = this.review();
+    return review ? invalidSteps(review).join(', ') : '';
+  });
+
+  constructor() {
+    warnBeforeLeaving(
+      () =>
+        this.savingAvailable
+          ? !this.autosave.upToDate() || !!this.invalidSteps()
+          : !!this.review() || this.others().length > 0,
+      () => this.consequence(),
+    );
+    // The visitor may leave in spite of the warning.
+    this.destroyRef.onDestroy(() => this.autosave.stop());
+    // The message about a failed save may have come up over the field that is being filled in.
+    afterRenderEffect(() => {
+      const focused = document.activeElement;
+      if (this.autosave.problem() && focused?.closest('.review')) {
+        focused.scrollIntoView({ block: 'nearest' });
+      }
+    });
+  }
+
+  ngOnInit() {
+    void this.load();
+  }
+
+  private consequence() {
+    if (!this.savingAvailable) return 'Your Reviews are not saved, and will be lost.';
+    if (this.autosave.problem()) return 'Your last changes are not saved, and will be lost.';
+    return this.autosave.upToDate()
+      ? 'An amount that is not valid is not saved, and will be lost.'
+      : 'Your last change is still being saved, and you will not see whether that worked.';
+  }
+
+  /** Opens the most recently edited Review, or the form if there is none. */
+  private async load() {
+    this.loading.set(true);
+    this.loadError.set(undefined);
+    try {
+      const list = await this.storage.list();
+      for (const [index, { id }] of list.entries()) {
+        const review = await this.findUnlessDeleted(id);
+        if (this.destroyRef.destroyed) return;
+        if (review) {
+          this.others.set(list.slice(index));
+          this.open(id, review);
+          return;
+        }
+      }
+      this.others.set([]);
+      this.form.set('create');
+    } catch (error) {
+      this.loadError.set(error as Error);
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  private async findUnlessDeleted(id: number) {
+    try {
+      return await this.storage.find(id);
+    } catch (error) {
+      if (isNotFound(error)) return undefined;
+      throw error;
+    }
+  }
+
+  /** Puts a Review on screen in place of the open one. Undefined is the id of a new one. */
+  private open(id: number | undefined, review: Review) {
+    this.close();
+    this.review.set(review);
+    this.autosave.follow(id);
+    this.others.update((others) => others.filter((other) => other.id !== id));
+    this.form.set(undefined);
+    this.opened.update((count) => count + 1);
+    this.show(0);
+  }
+
+  private close() {
+    const review = this.review();
+    const id = this.autosave.id();
+    if (review && id !== undefined && this.autosave.problem() !== 'gone') {
+      const { name, startMonth, endMonth } = review;
+      this.others.update((others) => [...others, { id, name, startMonth, endMonth }]);
+    }
+    this.review.set(undefined);
+    this.autosave.follow(undefined);
+  }
+
+  private show(index: number) {
+    this.stepIndex.set(index);
+    const step = this.step();
+    if (step?.kind === 'NET_WORTH' && !step.viewed) this.editStep({ viewed: true });
+  }
+
+  /** Goes to a Step, with the focus on its title, so that its contents come next. */
+  protected goTo(index: number) {
+    if (index < 0 || index >= this.steps().length) return;
+    this.show(index);
+    this.focusNow('#step-title');
+    const [list, title] = ['ol', '#step-title'].map((one) => this.element.querySelector(one)!);
+    // On a small screen the list is above the Step, and leaves little room for it.
+    if (title.getBoundingClientRect().top >= list.getBoundingClientRect().bottom) {
+      title.scrollIntoView({ block: 'start' });
+    }
+  }
+
+  protected edit(change: Partial<Review>) {
+    this.failure.set('');
+    this.review.update((review) => ({ ...review!, ...change }));
+    this.autosave.changed();
+  }
+
+  protected editStep(change: Partial<Step>) {
+    const steps = this.review()!.steps.map((step, i) =>
+      i === this.stepIndex() ? { ...step, ...change } : step,
+    );
+    this.edit({ steps });
+  }
+
+  protected editBalance(
+    list: 'assets' | 'liabilities',
+    { index, entry }: { index: number; entry: AmountEntry },
+  ) {
+    const balances = this.review()![list].map((balance, i) =>
+      i === index ? { name: balance.name, ...entry } : balance,
+    );
+    this.edit({ [list]: balances });
+  }
+
+  protected editActual({ index, entry }: { index: number; entry: AmountEntry }) {
+    const buckets = this.review()!.buckets.map((bucket, i) =>
+      i === index ? { ...bucket, actual: entry.amount, invalid: entry.invalid } : bucket,
+    );
+    this.edit({ buckets });
+  }
+
+  protected tick({ index, ticked }: { index: number; ticked: boolean }) {
+    const items = this.step()!.items.map((item, i) => (i === index ? { ...item, ticked } : item));
+    this.editStep({ items });
+  }
+
+  protected async switchTo(picker: HTMLSelectElement) {
+    const showOpen = () => (picker.value = String(this.autosave.id() ?? ''));
+    if (this.busy() && this.busy() !== 'switch') {
+      showOpen();
+      return;
+    }
+    const number = ++this.latestSwitch;
+    const isLatest = () => number === this.latestSwitch && !this.destroyRef.destroyed;
+    this.busy.set(undefined);
+    this.clearMessages();
+    const chosen = this.others().find(({ id }) => id === Number(picker.value));
+    if (!chosen) return;
+
+    this.busy.set('switch');
+    try {
+      const review = await this.findUnlessDeleted(chosen.id);
+      if (!isLatest()) return;
+      if (!review) {
+        this.others.update((others) => others.filter(({ id }) => id !== chosen.id));
+        this.fail(`“${chosen.name}” no longer exists. It was deleted somewhere else.`);
+      } else if (await this.mayClose(isLatest)) {
+        this.open(chosen.id, review);
+        // A field may have had the focus by now.
+        this.recoverFocus();
+      }
+    } catch {
+      if (isLatest()) this.fail(`Could not open “${chosen.name}”. Try again.`);
+    } finally {
+      if (isLatest()) {
+        this.busy.set(undefined);
+        showOpen();
+      }
+    }
+  }
+
+  /** Finishes saving the open Review. Asks first if something would still be lost. */
+  private async mayClose(isLatest = () => !this.destroyRef.destroyed): Promise<boolean> {
+    const saved = await this.autosave.flush();
+    if (!isLatest()) return false;
+    const name = this.review()?.name;
+    if (!saved) {
+      return confirm(`Leave “${name}”? Your last changes are not saved, and will be lost.`);
+    }
+    return (
+      !this.invalidSteps() ||
+      confirm(`Leave “${name}”? An amount that is not valid is not saved, and will be lost.`)
+    );
+  }
+
+  protected openForm(form: 'create' | 'details') {
+    if (this.busy()) return;
+    this.clearMessages();
+    this.form.set(form);
+    this.changeDetector.detectChanges();
+    this.reviewForm()!.focus();
+  }
+
+  /** Goes back to the Steps, with the focus on the button that opened the form. */
+  protected closeForm() {
+    const button = this.form() === 'create' ? '#new-review' : '#review-details';
+    this.clearMessages();
+    this.form.set(undefined);
+    this.focusNow(button);
+  }
+
+  protected submit(details: ReviewDetails) {
+    if (this.form() === 'create') return this.create(details);
+    this.edit(details);
+    void this.autosave.flush();
+    return this.closeForm();
+  }
+
+  private async create(details: ReviewDetails) {
+    this.clearMessages();
+    this.busy.set('create');
+    try {
+      const source = await this.newest();
+      if (!(await this.mayClose())) return;
+      this.open(undefined, newReview(details, source));
+      void this.autosave.flush();
+      this.recoverFocus();
+    } catch {
+      if (!this.destroyRef.destroyed) this.fail('Could not create the Review. Try again.');
+    } finally {
+      this.busy.set(undefined);
+    }
+  }
+
+  /** The most recently created Review, also if that was in another tab. Undefined if there is none. */
+  private async newest(): Promise<Review | undefined> {
+    const openId = this.autosave.id();
+    if (this.review() && openId === undefined) return this.review();
+    const ids = (await this.storage.list()).map(({ id }) => id);
+    if (!ids.length) return undefined;
+    const id = Math.max(...ids);
+    return id === openId ? this.review() : this.storage.find(id);
+  }
+
+  protected async delete() {
+    const review = this.review();
+    if (this.busy() || !review) return;
+    if (!confirm(`Delete the Review “${review.name}”? This cannot be undone.`)) return;
+
+    this.clearMessages();
+    this.busy.set('delete');
+    await this.autosave.pause();
+    const id = this.autosave.id();
+    try {
+      if (id !== undefined) await this.storage.delete(id);
+    } catch (error) {
+      // Already deleted somewhere else is no failure.
+      if (!isNotFound(error)) {
+        this.busy.set(undefined);
+        this.autosave.resume();
+        this.fail(`Could not delete “${review.name}”. Try again.`);
+        return;
+      }
+    }
+    if (this.destroyRef.destroyed) return;
+    this.close();
+    this.others.update((others) => others.filter((other) => other.id !== id));
+    this.busy.set(undefined);
+    this.notice.set(`Deleted “${review.name}”.`);
+    this.focusNow('h1');
+    await this.load();
+  }
+
+  protected async retry() {
+    this.clearMessages();
+    const saved = await (this.autosave.problem() === 'gone'
+      ? this.autosave.saveAsNew()
+      : this.autosave.flush());
+    // The button went away with the message.
+    if (saved) this.recoverFocus();
+  }
+
+  private clearMessages() {
+    this.failure.set('');
+    this.notice.set('');
+  }
+
+  private fail(message: string) {
+    this.failure.set(message);
+    if (this.destroyRef.destroyed) return;
+    afterNextRender(
+      { write: () => this.element.querySelector('#failure')?.scrollIntoView({ block: 'nearest' }) },
+      { injector: this.injector },
+    );
+  }
+
+  /** Puts changes on screen at once, as keys pressed before the focus has moved would be lost. */
+  private focusNow(selector: string) {
+    this.changeDetector.detectChanges();
+    this.element.querySelector<HTMLElement>(selector)?.focus();
+  }
+
+  /** Moves the focus to the Step, but only if what had it is gone. */
+  private recoverFocus() {
+    if (this.destroyRef.destroyed) return;
+    this.changeDetector.detectChanges();
+    if (document.activeElement === document.body) this.focusNow(this.step() ? '#step-title' : 'h1');
+  }
+}

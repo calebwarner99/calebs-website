@@ -1,3 +1,4 @@
+import { divideHalfUp, formatDollars } from '../money';
 import { Part, Taxes } from './report-entries';
 
 // Numbers stay decimal text and whole cents throughout: floating point would round 1.005 down.
@@ -10,10 +11,6 @@ export function isAmount(text: string): boolean {
 function parse(amount: string) {
   const [whole, fraction = ''] = amount.trim().split('.');
   return { whole: BigInt(whole), fraction, digits: BigInt(whole + fraction) };
-}
-
-function divideHalfUp(dividend: bigint, divisor: bigint): bigint {
-  return (dividend * 2n + divisor) / (divisor * 2n);
 }
 
 /** Quantity times unit cost in cents, or undefined while either is invalid. */
@@ -70,8 +67,4 @@ export function formatUnitCost(unitCost: string): string {
   if (!unitCost.trim()) return '';
   const { whole, fraction } = parse(unitCost);
   return formatDollars(whole, fraction.padEnd(2, '0'));
-}
-
-function formatDollars(whole: bigint, fraction: string): string {
-  return `$${whole.toLocaleString('en-US')}.${fraction}`;
 }

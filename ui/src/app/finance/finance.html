@@ -1,1 +1,200 @@
-<p>finance works!</p>
+<h1 class="title" tabindex="-1">Finance Review</h1>
+
+@if (!savingAvailable) {
+  <p class="notification">
+    Nothing you enter here is saved or sent anywhere. It stays in this tab, and is lost when you
+    leave or refresh the page.
+  </p>
+}
+
+@if (review() && !form()) {
+  <div class="field">
+    <label class="label" for="review">Review</label>
+    <div class="control picker">
+      <div class="select">
+        <select
+          #picker
+          id="review"
+          [attr.aria-disabled]="!!busy() && busy() !== 'switch'"
+          (change)="switchTo(picker)"
+        >
+          @for (option of options(); track option.id) {
+            <option [value]="option.id ?? ''" [selected]="option.id === autosave.id()">
+              {{ option.label }}
+            </option>
+          }
+        </select>
+      </div>
+      <app-load-status [resource]="switchStatus" failedMessage="" />
+    </div>
+  </div>
+  <div class="buttons">
+    <button
+      type="button"
+      class="button"
+      id="new-review"
+      [attr.aria-disabled]="!!busy()"
+      (click)="openForm('create')"
+    >
+      New Review
+    </button>
+    <button
+      type="button"
+      class="button"
+      id="review-details"
+      [attr.aria-disabled]="!!busy()"
+      (click)="openForm('details')"
+    >
+      Change name or months
+    </button>
+    <button
+      type="button"
+      class="button"
+      [class.is-loading]="busy() === 'delete'"
+      [attr.aria-disabled]="!!busy()"
+      (click)="delete()"
+    >
+      Delete
+    </button>
+  </div>
+}
+
+<p role="status">{{ notice() }}</p>
+@if (failure()) {
+  <p class="notification is-danger" id="failure" role="alert">{{ failure() }}</p>
+}
+
+@if (loading() || loadStatus.error()) {
+  <app-load-status [resource]="loadStatus" failedMessage="Could not load your Reviews." />
+} @else if (form(); as kind) {
+  <app-review-form
+    [title]="kind === 'create' ? 'New Review' : 'Name and months'"
+    [submitLabel]="kind === 'create' ? 'Create Review' : 'Change'"
+    [details]="details()"
+    [busy]="busy() === 'create'"
+    [cancellable]="!!review()"
+    (submitted)="submit($event)"
+    (cancelled)="closeForm()"
+  />
+} @else if (review(); as review) {
+  <div class="columns is-desktop review">
+    <nav class="column is-narrow" aria-label="Steps">
+      <ol>
+        @for (item of steps(); track $index; let i = $index) {
+          <li>
+            <button
+              type="button"
+              class="button"
+              [class.is-primary]="i === stepIndex()"
+              [attr.aria-current]="i === stepIndex() ? 'step' : null"
+              [attr.aria-label]="item.done ? item.title + ', done' : item.title"
+              (click)="goTo(i)"
+            >
+              <span class="tick">{{ item.done ? '✓' : '' }}</span>
+              <span>{{ item.title }}</span>
+            </button>
+          </li>
+        }
+      </ol>
+    </nav>
+    <div class="column">
+      @if (step(); as step) {
+        @for (screen of screens(); track screen.key) {
+          <h2 class="title is-4" id="step-title" tabindex="-1">{{ step.title }}</h2>
+          <div class="block">
+            @switch (step.kind) {
+              @case ('ASSETS') {
+                <app-balances-step
+                  [balances]="review.assets"
+                  (changed)="editBalance('assets', $event)"
+                />
+              }
+              @case ('LIABILITIES') {
+                <app-balances-step
+                  [balances]="review.liabilities"
+                  (changed)="editBalance('liabilities', $event)"
+                />
+              }
+              @case ('NET_WORTH') {
+                <app-net-worth [review]="review" />
+              }
+              @case ('BUCKETS') {
+                <app-buckets-table
+                  [buckets]="review.buckets"
+                  [months]="review"
+                  (changed)="editActual($event)"
+                />
+              }
+              @case ('CHECKLIST') {
+                <app-checklist-step [items]="step.items" (changed)="tick($event)" />
+              }
+              @case ('NOTES') {
+                <app-notes-step
+                  [title]="step.title"
+                  [notes]="step.notes"
+                  (changed)="editStep({ notes: $event })"
+                />
+              }
+              @case ('SUMMARY') {
+                <app-summary-step [review]="review" />
+              }
+            }
+          </div>
+        }
+        <div class="buttons">
+          <button
+            type="button"
+            class="button"
+            [attr.aria-disabled]="stepIndex() === 0"
+            (click)="goTo(stepIndex() - 1)"
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            class="button"
+            [attr.aria-disabled]="stepIndex() === steps().length - 1"
+            (click)="goTo(stepIndex() + 1)"
+          >
+            Next
+          </button>
+        </div>
+      } @else {
+        <p>This Review has no Steps.</p>
+      }
+    </div>
+  </div>
+}
+
+@if (review()) {
+  <div class="save-status">
+    @if (invalidSteps()) {
+      <p class="invalid">Not valid, so not used: an amount in {{ invalidSteps() }}.</p>
+    }
+    @if (savingAvailable) {
+      @if (autosave.problem(); as problem) {
+        <div class="notification is-danger" role="alert">
+          <p>
+            @if (problem === 'gone') {
+              Couldn’t save: this Review no longer exists. It was deleted somewhere else. Your
+              entries are still here.
+            } @else {
+              Couldn’t save your last changes. They are still here.
+            }
+          </p>
+          <button
+            type="button"
+            class="button"
+            [class.is-loading]="autosave.saving()"
+            [attr.aria-disabled]="autosave.saving()"
+            (click)="retry()"
+          >
+            {{ problem === 'gone' ? 'Save as new' : 'Retry' }}
+          </button>
+        </div>
+      } @else {
+        <p role="status">{{ autosave.upToDate() ? 'Saved' : 'Saving…' }}</p>
+      }
+    }
+  </div>
+}

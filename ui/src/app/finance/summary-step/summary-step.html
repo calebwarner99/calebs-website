@@ -1,0 +1,33 @@
+<section class="block" aria-labelledby="summary-net-worth">
+  <h3 class="title is-5" id="summary-net-worth">Net worth</h3>
+  <app-net-worth [review]="review()" />
+</section>
+
+<section class="block" aria-labelledby="summary-buckets">
+  <h3 class="title is-5" id="summary-buckets">Buckets</h3>
+  <app-buckets-table [readonly]="true" [buckets]="review().buckets" [months]="review()" />
+</section>
+
+@for (step of review().steps; track $index; let i = $index) {
+  @if (step.kind === 'CHECKLIST' || step.kind === 'NOTES') {
+    <section class="block" [attr.aria-labelledby]="'summary-step-' + i">
+      <h3 class="title is-5" [id]="'summary-step-' + i">{{ step.title }}</h3>
+      @if (step.kind === 'NOTES') {
+        <p class="notes">{{ step.notes.trim() ? step.notes : '—' }}</p>
+      } @else {
+        <ul>
+          @for (item of step.items; track $index) {
+            <li>
+              <span role="img" [attr.aria-label]="item.ticked ? 'Ticked' : 'Not ticked'">{{
+                item.ticked ? '✓' : '○'
+              }}</span>
+              {{ item.name }}
+            </li>
+          } @empty {
+            <li>—</li>
+          }
+        </ul>
+      }
+    </section>
+  }
+}

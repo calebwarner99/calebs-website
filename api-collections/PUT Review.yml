@@ -1,0 +1,35 @@
+info:
+  name: PUT Review
+  type: http
+  seq: 15
+
+http:
+  method: PUT
+  url: "{{base_url}}/finance/reviews/1"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "Sample Review",
+        "startMonth": "2026-01",
+        "endMonth": "2026-02",
+        "steps": [
+          { "kind": "ASSETS", "title": "Assets", "notes": "", "viewed": false, "exported": false, "items": [] },
+          { "kind": "BUCKETS", "title": "Buckets", "notes": "", "viewed": false, "exported": false, "items": [] },
+          {
+            "kind": "CHECKLIST", "title": "Checklist", "notes": "", "viewed": false, "exported": false,
+            "items": [{ "name": "Sample reminder", "ticked": true }]
+          }
+        ],
+        "assets": [{ "name": "Savings", "amount": "1234.56" }],
+        "liabilities": [],
+        "buckets": [{ "name": "Groceries", "target": "100.00", "actual": null }]
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
