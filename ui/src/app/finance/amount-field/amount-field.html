@@ -12,7 +12,7 @@
   (focus)="startEditing(field)"
   (beforeinput)="block($event)"
   (input)="edit(field.value)"
-  (blur)="stopEditing()"
+  (blur)="stopEditing(field)"
 />
 @if (error()) {
   <p class="help is-danger" role="alert" [id]="fieldId() + '-error'">{{ error() }}</p>

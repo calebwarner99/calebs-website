@@ -1,4 +1,4 @@
-import { DestroyRef, Directive, ElementRef, inject, output, signal } from '@angular/core';
+import { DestroyRef, Directive, ElementRef, inject, input, output, signal } from '@angular/core';
 
 const hasFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files');
 
@@ -25,20 +25,23 @@ export function refuseStrayFiles() {
     '(drop)': 'drop($event)',
     '[class.dragging]': 'dragging()',
   },
+  exportAs: 'appFileDrop',
   selector: '[appFileDrop]',
 })
 export class FileDrop {
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
+  /** Whether it takes files now. */
+  readonly appFileDrop = input(true);
   readonly filesDropped = output<File[]>();
-  protected readonly dragging = signal(false);
+  readonly dragging = signal(false);
 
   constructor() {
     refuseStrayFiles();
   }
 
   protected dragOver(event: DragEvent) {
-    if (!hasFiles(event)) return;
+    if (!this.appFileDrop() || !hasFiles(event)) return;
     event.preventDefault();
     this.dragging.set(true);
   }
@@ -50,7 +53,7 @@ export class FileDrop {
 
   protected drop(event: DragEvent) {
     this.dragging.set(false);
-    if (!hasFiles(event)) return;
+    if (!this.appFileDrop() || !hasFiles(event)) return;
     event.preventDefault();
     this.filesDropped.emit([...event.dataTransfer!.files]);
   }

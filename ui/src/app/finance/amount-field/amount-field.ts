@@ -81,7 +81,9 @@ export class AmountField {
     this.changed.emit(this.entry());
   }
 
-  protected stopEditing() {
+  protected stopEditing(field: HTMLInputElement) {
     this.typed.set(undefined);
+    // When left before the next rendering, that finds the same text as in the one before, and changes nothing.
+    field.value = this.text();
   }
 }

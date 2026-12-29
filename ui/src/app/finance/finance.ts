@@ -13,7 +13,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { environment } from '../../environments/environment';
-import { refuseStrayFiles } from '../file-drop';
+import { FileDrop, refuseStrayFiles } from '../file-drop';
 import { warnBeforeLeaving } from '../leave-warning';
 import { LoadStatus } from '../load-status/load-status';
 import { Autosave } from './autosave';
@@ -53,6 +53,7 @@ import { SummaryStep } from './summary-step/summary-step';
     CsvImport,
     CsvPreview,
     EditSteps,
+    FileDrop,
     LoadStatus,
     NetWorth,
     NotesStep,
@@ -69,6 +70,7 @@ export class Finance implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly reviewForm = viewChild(ReviewForm);
+  protected readonly csvImport = viewChild(CsvImport);
 
   protected readonly savingAvailable = environment.savingAvailable;
   private readonly storage: ReviewStorage = this.savingAvailable
@@ -268,6 +270,7 @@ export class Finance implements OnInit {
   /** Goes to a Step, with the focus on its title, so that its contents come next. */
   protected goTo(index: number) {
     if (index < 0 || index >= this.steps().length) return;
+    this.notice.set('');
     this.show(index);
     this.focusNow('#step-title');
     const [list, title] = ['ol', '#step-title'].map((one) => this.element.querySelector(one)!);
@@ -329,6 +332,8 @@ export class Finance implements OnInit {
         this.others.update((others) => others.filter(({ id }) => id !== chosen.id));
         this.fail(`“${chosen.name}” no longer exists. It was deleted somewhere else.`);
       } else if (await this.mayClose(isLatest)) {
+        // About the Review from before, which could still be changed meanwhile.
+        this.clearMessages();
         this.open(chosen.id, review);
         // A field may have had the focus by now.
         this.recoverFocus();
@@ -387,9 +392,11 @@ export class Finance implements OnInit {
     this.recoverFocus();
   }
 
-  /** Shows what a CSV would change. If another Review is still loading, that takes over once it is there. */
+  /** Shows what a CSV would change. If another Review is still loading, that no longer opens. */
   protected openCsv(contents: CsvContents) {
     if (this.busy() && this.busy() !== 'switch') return;
+    this.latestSwitch++;
+    this.busy.set(undefined);
     this.clearMessages();
     this.csv.set(contents);
     this.form.set('csv');

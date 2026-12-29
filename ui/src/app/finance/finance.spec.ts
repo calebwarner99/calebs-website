@@ -494,6 +494,32 @@ describe('Finance Review', () => {
       await reply(put);
     });
 
+    it('show whole dollars again when passed faster than the screen follows', async () => {
+      const review = newReview(JANUARY);
+      review.assets[0].amount = '1250.00';
+      review.assets[1].amount = '-0.50';
+      await open(review);
+      input('balance-0').focus();
+      expect(input('balance-0').value).toBe('1250.00');
+      input('balance-1').focus();
+      input('balance-1').blur();
+      await settle();
+      expect(input('balance-0').value).toBe('$1,250');
+      expect(input('balance-1').value).toBe('-$1');
+      expect(requests()).toBe(0);
+
+      // The same when something was typed.
+      input('balance-0').focus();
+      input('balance-0').value = '7.25';
+      input('balance-0').dispatchEvent(new Event('input'));
+      input('balance-0').blur();
+      expect(input('balance-0').value).toBe('$7');
+      await settle();
+      const put = request('PUT', '/1');
+      expect((put.request.body as Review).assets[0].amount).toBe('7.25');
+      await reply(put);
+    });
+
     it('add up exactly to the net worth', async () => {
       const review = newReview(JANUARY);
       review.assets.forEach((asset, i) => (asset.amount = ['0.10', '0.20', '-1000.00'][i]));

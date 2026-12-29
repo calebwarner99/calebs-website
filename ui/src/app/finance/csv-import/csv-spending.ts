@@ -1,5 +1,5 @@
 import { isVisibleName } from '../../visible-name';
-import { inCents, parseAmount } from '../amounts';
+import { inCents, isOverLimit, parseAmount } from '../amounts';
 import { CsvRow, splitCsv, UnclosedQuote } from './csv-rows';
 
 /** So that reading a file, and showing what is in it, takes a moment at most. */
@@ -112,18 +112,35 @@ interface Columns {
 }
 
 function findColumns(rows: CsvRow[]): Columns {
-  const first = rows.find(({ wellFormed }) => wellFormed) ?? rows[0];
+  const first = rows[0];
   const headers = first.fields.map((field) => field.trim().toLowerCase());
   const width = headers.length;
   const amount = headers.indexOf('amount');
   const bucket = headers.includes('bucket')
     ? headers.indexOf('bucket')
     : headers.indexOf('category');
-  if (amount >= 0 && bucket >= 0) return { amount, bucket, width, header: first };
-  const separator = otherSeparator(rows[0]) ?? otherSeparator(first);
+  const isReliable = first.wellFormed;
+  if (isReliable && amount >= 0 && bucket >= 0) return { amount, bucket, width, header: first };
+  const separator = otherSeparator(first);
   if (separator) {
     throw new UnusableCsv(
       `This file has ${separator} between its columns. Save it as a CSV with commas instead.`,
+    );
+  }
+  if (!isReliable) {
+    throw new UnusableCsv(
+      `The quotes in row ${first.number} don’t match up, so it is not clear what the columns are.`,
+    );
+  }
+  // One of the columns by position would be the wrong one, such as a balance.
+  if (amount >= 0) {
+    throw new UnusableCsv(
+      'It has an Amount column, but none for the Bucket. Name that column Bucket or Category.',
+    );
+  }
+  if (bucket >= 0) {
+    throw new UnusableCsv(
+      `It has a column “${first.fields[bucket].trim()}”, but none for the amounts. Name that column Amount.`,
     );
   }
   return width < 4 ? { amount: 0, bucket: 1, width } : { amount: 2, bucket: 3, width };
@@ -188,7 +205,11 @@ function readRow(
   if (!typed) return 'It has no amount.';
   const normalized = normalizeAmount(typed);
   const parsed = normalized && parseAmount(normalized);
-  if (!parsed) return `“${shorten(typed, 50)}” is not a usable amount, such as 1234.56 or -20.`;
+  if (!parsed) {
+    return normalized && isOverLimit(normalized)
+      ? `“${shorten(typed, 50)}” is too large.`
+      : `“${shorten(typed, 50)}” is not a usable amount, such as 1234.56 or -20.`;
+  }
   const name = (fields[bucket] ?? '')
     .split(/[\r\n]+/)
     .map((line) => line.trim())

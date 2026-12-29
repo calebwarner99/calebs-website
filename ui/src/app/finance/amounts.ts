@@ -28,9 +28,12 @@ export function parseAmount(text: string): Amount | undefined {
   return typed?.tooLarge ? undefined : typed?.amount;
 }
 
+/** Whether it would be an amount if it were smaller. */
+export const isOverLimit = (text: string) => !!read(text)?.tooLarge;
+
 /** What to say about an amount that can't be used. */
 export function explainInvalid(text: string): string {
-  return read(text)?.tooLarge
+  return isOverLimit(text)
     ? `That is too large. Use at most ${MAX_WHOLE_DIGITS} digits before the cents.`
     : 'Enter an amount such as 1234.56 or -20.';
 }

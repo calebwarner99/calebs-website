@@ -68,7 +68,7 @@
   </div>
 }
 
-<p role="status">{{ notice() }}</p>
+<p role="status" [class.block]="notice()">{{ notice() }}</p>
 @if (failure()) {
   <p class="notification is-danger" id="failure" role="alert">{{ failure() }}</p>
 }
@@ -121,7 +121,12 @@
         }
       </ol>
     </nav>
-    <div class="column">
+    <div
+      #drop="appFileDrop"
+      class="column"
+      [appFileDrop]="step()?.kind === 'BUCKETS'"
+      (filesDropped)="csvImport()?.open($event)"
+    >
       @if (step(); as step) {
         <!-- So that no field is reused for another Step, with what is typed in it. -->
         @for (screen of [step]; track screen.key) {
@@ -141,13 +146,16 @@
                 <app-net-worth [review]="review" />
               }
               @case ('BUCKETS') {
-                <app-csv-import [choices]="csvChoices" (read)="openCsv($event)">
-                  <app-buckets-table
-                    [buckets]="review.buckets"
-                    [months]="review"
-                    (changed)="editActual($event)"
-                  />
-                </app-csv-import>
+                <app-buckets-table
+                  [buckets]="review.buckets"
+                  [months]="review"
+                  (changed)="editActual($event)"
+                />
+                <app-csv-import
+                  [class.dragging]="drop.dragging()"
+                  [choices]="csvChoices"
+                  (read)="openCsv($event)"
+                />
               }
               @case ('CHECKLIST') {
                 <app-checklist-step

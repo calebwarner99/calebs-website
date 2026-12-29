@@ -204,11 +204,11 @@ describe('CSV import', () => {
       expect(skipped()).toEqual([]);
     });
 
-    it('takes a first row for data unless it has both headers', async () => {
-      await read(['Amount,Groceries', '5,Gas']);
+    it('takes a first row for data if it has neither header', async () => {
+      await read(['Spent,Groceries', '5,Gas']);
       expect(nonzero()).toEqual({ Gas: '$5' });
       expect(skipped()).toEqual([
-        ['Row 1: “Amount” is not a usable amount, such as 1234.56 or -20.', 'Amount,Groceries'],
+        ['Row 1: “Spent” is not a usable amount, such as 1234.56 or -20.', 'Spent,Groceries'],
       ]);
     });
 
@@ -285,12 +285,20 @@ describe('CSV import', () => {
       ['five'],
       ['.'],
       ['$'],
-      ['10000000000000'],
     ])('skips the amount %s, rather than guess', async (text) => {
       await read([HEADERS, `"${text}",Gas`, '1,Gas']);
       expect(nonzero()).toEqual({ Gas: '$1' });
       expect(skipped()).toEqual([
         [`Row 2: “${text}” is not a usable amount, such as 1234.56 or -20.`, `"${text}",Gas`],
+      ]);
+    });
+
+    it('says that an amount is too large', async () => {
+      await read([HEADERS, '99999999999999999,Gas', '($10000000000000),Gas', '1,Gas']);
+      expect(nonzero()).toEqual({ Gas: '$1' });
+      expect(skipped().map(([reason]) => reason)).toEqual([
+        'Row 2: “99999999999999999” is too large.',
+        'Row 3: “($10000000000000)” is too large.',
       ]);
     });
 
@@ -351,6 +359,21 @@ describe('CSV import', () => {
       ['semicolons without headers', ['1,50;Gas', '2;Gas'], 'has semicolons between'],
       ['quoted semicolons', ['"Amount";"Bucket"', '"1";"Gas"'], 'has semicolons between'],
       ['tabs', ['Amount\tBucket', '5\tGas'], 'has tabs between its columns'],
+      [
+        'only an Amount header',
+        ['Date,Amount,Balance,Description', 'x,-20.00,980.00,Shop', 'x,-30.00,950.00,Shop'],
+        'an Amount column, but none for the Bucket',
+      ],
+      [
+        'only a Category header',
+        ['Date,Shop,Price, Category', 'x,Shop,5,Gas'],
+        'a column “Category”, but none for the amounts',
+      ],
+      [
+        'a broken first row',
+        ['Date,"Amo"unt,Bucket', 'x,5,Gas'],
+        'The quotes in row 1 don’t match up',
+      ],
       ['a large file', 'x'.repeat(2 * 1024 * 1024 + 1), 'This file is over 2 MB.'],
       ['many rows', [HEADERS, ...new Array<string>(20_000).fill('1,Gas')], 'over 20,000 rows'],
       [
@@ -406,6 +429,22 @@ describe('CSV import', () => {
       await reply(request('GET', 'csv-mappings'), []);
       expect(nonzero()).toEqual({ Gas: '$5' });
       expect(document.activeElement).toBe(page.querySelector('#csv-title'));
+    });
+
+    it('takes one that is dropped on the title or beside the buttons, but not on another Step', async () => {
+      const file = csv([HEADERS, '5,Gas']);
+      for (const place of ['#step-title', '.column:not(nav) > .buttons']) {
+        await drag('drop', page.querySelector(place)!, [file]);
+        await reply(request('GET', 'csv-mappings'), []);
+        expect(heading()).toBe('Import “spending.csv”');
+        await click('Go back');
+      }
+      await click('Notes');
+      expect(await drag('dragover', page.querySelector('#step-title')!)).toBe(true);
+      expect(page.querySelector('.dragging')).toBeNull();
+      expect(await drag('drop', page.querySelector('#step-title')!, [file])).toBe(true);
+      expect(heading()).toBe('Notes');
+      expect(requests()).toBe(0);
     });
 
     it('takes no more than one', async () => {
@@ -551,6 +590,9 @@ describe('CSV import', () => {
       expect(warnsOnClose()).toBe(true);
       await reply(request('PUT', 'reviews/1'));
       expect(status()).toBe('Saved');
+      await click('Notes');
+      expect(page.textContent).not.toContain('Replaced the Actuals');
+      await click('Buckets');
       // Nothing was chosen, so there is nothing to remember.
       expect(requests()).toBe(0);
 
@@ -622,22 +664,44 @@ describe('CSV import', () => {
     });
   });
 
-  it('gives way to another Review that was still loading', async () => {
-    await open(sample(['1.00']), newReview(SPRING));
-    await choose(csv([HEADERS, '5,Gas']));
-    const mappings = request('GET', 'csv-mappings');
-    const reviews = page.querySelector<HTMLSelectElement>('#review')!;
-    reviews.value = '1';
-    reviews.dispatchEvent(new Event('change'));
-    await settle();
-    const other = request('GET', 'reviews/1');
-    await reply(mappings, []);
-    expect(heading()).toBe('Import “spending.csv”');
-    await reply(other, newReview(SPRING));
-    expect(heading()).toBe('Assets');
-    await click('Buckets');
-    expect(actuals()).toEqual(['', '', '', '']);
-    expect(requests()).toBe(0);
+  describe('while another Review loads', () => {
+    async function pickOther() {
+      const reviews = page.querySelector<HTMLSelectElement>('#review')!;
+      reviews.value = '1';
+      reviews.dispatchEvent(new Event('change'));
+      await settle();
+      return request('GET', 'reviews/1');
+    }
+    const picked = () =>
+      textOf(page.querySelector<HTMLSelectElement>('#review')!.selectedOptions[0]);
+
+    beforeEach(() => open(sample(['1.00']), newReview(SPRING)));
+
+    it('stays with the open one once the preview shows', async () => {
+      const other = await pickOther();
+      await read([HEADERS, '5,Gas']);
+      await reply(other, newReview(SPRING));
+      expect(heading()).toBe('Import “spending.csv”');
+      await click('Go back');
+      expect(picked()).toBe(JANUARY.name);
+      expect(actuals()[0]).toBe('$1');
+      await reply(await pickOther(), newReview(SPRING));
+      expect(picked()).toContain('Spring');
+    });
+
+    it('does not keep the message about the import for the other one', async () => {
+      await read([HEADERS, '5,Gas']);
+      await click('Accept');
+      const put = request('PUT', 'reviews/2');
+      const reviews = page.querySelector<HTMLSelectElement>('#review')!;
+      reviews.value = '1';
+      reviews.dispatchEvent(new Event('change'));
+      await settle();
+      await reply(put);
+      await reply(request('GET', 'reviews/1'), newReview(SPRING));
+      expect(picked()).toContain('Spring');
+      expect(page.textContent).not.toContain('Replaced the Actuals');
+    });
   });
 
   describe('remembering choices', () => {

@@ -115,7 +115,7 @@ The Buckets Step imports spending from a CSV. The browser reads the file, which 
 
 | | What the CSV import takes |
 |---|---|
-| Columns | Headers Amount, and Bucket or Category, in any case. Without those: columns 3 and 4, or 1 and 2 if there are fewer than four |
+| Columns | Headers Amount, and Bucket or Category, in any case. A file with only one of the two is refused. With neither: columns 3 and 4, or 1 and 2 if there are fewer than four |
 | Separator | Commas only. A file with semicolons or tabs is refused |
 | Encoding | UTF-8, UTF-16 with a byte order mark, or else Windows-1252, as Excel saves "CSV (Comma delimited)" |
 | Amounts | Such as `1234.5`, `$1,234.50`, `-$5`, `$-5` and `($5.00)`, which is negative. A row with anything else is skipped, and listed |
