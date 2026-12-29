@@ -111,7 +111,8 @@ test('Finance Review sends nothing that is entered, and says so', async ({ page 
   expect(await libraries()).toEqual([]);
   const downloading = page.waitForEvent('download');
   await button('Export to Excel').click();
-  const { Sheets } = read(readFileSync(await (await downloading).path()));
+  const exported = await (await downloading).path();
+  const { Sheets } = read(readFileSync(exported));
   expect(utils.sheet_to_json(Sheets['Net Worth'], { header: 1 })).toContainEqual([
     'Savings',
     1234.56,
@@ -123,6 +124,13 @@ test('Finance Review sends nothing that is entered, and says so', async ({ page 
   await button('Create Review').click();
   await page.getByLabel('Review', { exact: true }).selectOption({ index: 1 });
   await expect(button('Notes, done')).toBeVisible();
+  await button('New Review').click();
+  await page.getByLabel('Choose an Excel file').setInputFiles(exported);
+  await expect(page.getByText('Sample note')).toBeVisible();
+  await button('Accept').click();
+  await page.getByLabel('Savings').focus();
+  await expect(page.getByLabel('Savings')).toHaveValue('1234.56');
+  await expect(page.getByLabel('Review', { exact: true }).locator('option')).toHaveCount(3);
 
   const asked: string[] = [];
   page.on('dialog', (dialog) => {

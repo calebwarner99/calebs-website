@@ -1,6 +1,6 @@
 import { expect, Page, test } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { read, utils } from 'xlsx';
+import { read, utils, write } from 'xlsx';
 import { watchLibraries } from './libraries.js';
 
 const REVIEWS = 'http://localhost:8081/finance/reviews';
@@ -705,3 +705,117 @@ for (const viewport of [
     await expect(button(page, 'Export to Excel')).toBeFocused();
   });
 }
+
+test('imports an exported Review as a new one, also after changes in the file', async ({
+  page,
+}, testInfo) => {
+  await openNew(page);
+  await page.getByLabel('Checking').fill('1234.56');
+  await page.getByLabel('Savings').fill('0.10');
+  await step(page, 'Net Worth').click();
+  await step(page, 'Buckets').click();
+  await page.getByLabel('Actual for Gas').fill('9999999999999.99');
+  await button(page, 'Edit Buckets').click();
+  await target(page, 'Gas').fill('50.05');
+  await nameField(page, 'Merchandise').fill('=1+1');
+  await button(page, 'Done').click();
+  await step(page, 'Checklist').click();
+  await page.getByLabel('Include bank statements').check();
+  await step(page, 'Notes').click();
+  const notes = ' Two\nlines ' + '😀'.repeat(20_000) + ' ';
+  await page.getByRole('textbox', { name: 'Notes' }).fill(notes);
+  await step(page, 'Summary').click();
+  const { workbook } = await exportReview(page);
+  await expect(saved(page)).toBeVisible();
+  const original = await stored(page);
+  await page.request.delete(`${REVIEWS}/${original.id}`);
+  // Or the server would answer that a script has not changed, without its code.
+  await (await page.context().newCDPSession(page)).send('Network.clearBrowserCache');
+  const libraries = watchLibraries(page);
+  await page.reload();
+  // Without any Review.
+  await expect(button(page, 'Create Review')).toBeVisible();
+
+  const sent: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().startsWith(REVIEWS)) sent.push(request.method());
+  });
+  const save = (name: string) => {
+    const path = testInfo.outputPath(name);
+    writeFileSync(path, write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer);
+    return path;
+  };
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByLabel('Choose an Excel file').focus();
+  await page.keyboard.press('Enter');
+  await (await chooser).setFiles(save('same.xlsx'));
+  await expect(page.getByRole('heading', { name: 'Import “same.xlsx”' })).toBeFocused();
+  await expect(page.getByText('Two\nlines')).toBeVisible();
+  expect(sent).toEqual([]);
+  await button(page, 'Accept').click();
+  await expect(page.getByRole('heading', { name: 'Assets', exact: true })).toBeFocused();
+  await expect(saved(page)).toBeVisible();
+  const imported = await stored(page);
+  const unticked = structuredClone(original);
+  unticked.steps[2].viewed = false;
+  unticked.steps[6].exported = false;
+  expect({ ...imported, id: 0 }).toEqual({ ...unticked, id: 0 });
+  expect(await libraries()).toEqual([]);
+
+  // A change that is not saved yet when the next file is accepted.
+  await page.getByLabel('Investments').fill('7');
+  const { 'Net Worth': netWorth, Budget: budget } = workbook.Sheets;
+  netWorth['B3'] = { t: 'n', f: 'B2*2', v: 2469.12 };
+  utils.sheet_add_aoa(budget, [['Pets', 20, undefined, 'abc']], { origin: 'A6' });
+  await button(page, 'New Review').click();
+  await page.getByLabel('Choose an Excel file').setInputFiles(save('wrong.xlsx'));
+  await expect(page.getByText('“Budget” D6 should have an amount, but has “abc”.')).toBeVisible();
+  await expect(button(page, 'Accept')).toHaveCount(0);
+  await button(page, 'Go back').click();
+  budget['D6'] = { t: 'n', v: 12.34 };
+  await page.getByLabel('Choose an Excel file').setInputFiles(save('right.xlsx'));
+  await button(page, 'Accept').click();
+  await expect(page.getByText('Imported “right.xlsx” as a new Review.')).toBeVisible();
+  await expect(page.getByLabel('Savings')).toHaveValue('$2,469');
+  await expect(saved(page)).toBeVisible();
+  await expect(picker(page).locator('option')).toHaveCount(2);
+  const [newest, before] = await (await page.request.get(REVIEWS)).json();
+  const get = async ({ id }: { id: number }) => (await page.request.get(`${REVIEWS}/${id}`)).json();
+  expect((await get(newest)).assets[1]).toEqual({ name: 'Savings', amount: '2469.12' });
+  expect((await get(newest)).buckets.at(-1)).toEqual({
+    name: 'Pets',
+    target: '20.00',
+    actual: '12.34',
+  });
+  const changed = structuredClone(imported);
+  changed.assets[2].amount = '7.00';
+  expect(await get(before)).toEqual(changed);
+});
+
+test('shows an Excel file with long names on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await openNew(page);
+  await button(page, 'Edit Steps').click();
+  await nameField(page, 'Checking').fill('x'.repeat(150));
+  await nameField(page, 'Loans').fill('y'.repeat(150));
+  await button(page, 'Done').click();
+  await step(page, 'Summary').click();
+  const { workbook } = await exportReview(page);
+  await button(page, 'New Review').click();
+  const choose = async () =>
+    page.getByLabel('Choose an Excel file').setInputFiles({
+      name: `${'z'.repeat(100)}.xlsx`,
+      mimeType: '',
+      buffer: write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer,
+    });
+  await choose();
+  await expect(button(page, 'Accept')).toBeVisible();
+  const width = () => page.evaluate(() => document.documentElement.scrollWidth);
+  expect(await width()).toBe(375);
+  await button(page, 'Go back').click();
+  await expect(page.getByLabel('Choose an Excel file')).toBeFocused();
+  workbook.Sheets['Net Worth']['B2'] = { t: 's', v: 'w'.repeat(150) };
+  await choose();
+  await expect(page.getByText('“Net Worth” B2 should have an amount')).toBeInViewport();
+  expect(await width()).toBe(375);
+});
