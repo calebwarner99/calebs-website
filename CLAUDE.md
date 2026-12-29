@@ -58,6 +58,7 @@ Before opening a pull request, when code changed and something could have broken
 - Applets are packages (`xyz.calebwarner.{punsite,workout,vehicle,finance}`), not modules. UI: one lazy route per applet under `ui/src/app/`.
 - Endpoints that must exist only in local mode go in a controller marked `@LocalOnly`, with paths of its own. With local mode off they return 404.
 - Private data refers to `site_user (id)`.
+- Private data: `@LocalOnly` controllers get the user from `CurrentUser`, every query checks it, and another user's data returns 404. Example: `VehicleProfileController`.
 - No `/api` prefix or context path: `GET /punsite/puns/{id}`.
 - Maven lives only under `backend/`. Versions are managed in `backend/pom.xml`.
 

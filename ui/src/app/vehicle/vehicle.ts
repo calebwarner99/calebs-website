@@ -1,5 +1,14 @@
-import { afterNextRender, Component, computed, inject, Injector, signal } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  inject,
+  Injector,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { applyEach, form, FormField, SchemaPath, validate } from '@angular/forms/signals';
+import { environment } from '../../environments/environment';
 import { warnBeforeLeaving } from '../leave-warning';
 import { AmountField } from './amount-field/amount-field';
 import { UnreadableAttachments } from './attachment-file';
@@ -17,6 +26,7 @@ import {
   withoutEmptyRows,
 } from './report-entries';
 import { ReportPdf } from './report-pdf';
+import { ProfileFields, VehicleProfiles } from './vehicle-profiles/vehicle-profiles';
 
 function download(file: Blob, name: string) {
   const link = document.createElement('a');
@@ -36,7 +46,7 @@ function mustBeAmount(field: SchemaPath<string>) {
 }
 
 @Component({
-  imports: [AmountField, Attachments, DateField, FormField, GrowingText],
+  imports: [AmountField, Attachments, DateField, FormField, GrowingText, VehicleProfiles],
   selector: 'app-vehicle',
   styleUrl: './vehicle.scss',
   templateUrl: './vehicle.html',
@@ -48,6 +58,9 @@ export class Vehicle {
   /** What the form held before anything was entered. */
   private readonly untouched = signal(emptyEntries());
   private readonly entries = signal<ReportEntries>(this.untouched());
+
+  protected readonly savingAvailable = environment.savingAvailable;
+  private readonly profiles = viewChild(VehicleProfiles);
 
   protected readonly form = form(this.entries, (entries) => {
     applyEach(entries.parts, (part) => {
@@ -99,13 +112,21 @@ export class Vehicle {
 
   constructor() {
     warnBeforeLeaving(() => {
-      const [entered, untouched] = [this.entries(), this.untouched()].map((entries) =>
+      const [entered, untouched] = [
+        this.entries(),
+        // Nor is what a Vehicle profile holds lost by leaving.
+        { ...this.untouched(), ...this.profiles()?.saved() },
+      ].map((entries) =>
         // Taxes without a rate are like an empty row.
         JSON.stringify({ ...withoutEmptyRows(entries), taxes: entries.taxes.rate.trim() }),
       );
       // A partly filled date is an entry too, but only the field itself knows of it.
       return entered !== untouched || this.form().invalid() || this.attachments().length > 0;
     });
+  }
+
+  protected fill(fields: ProfileFields) {
+    this.entries.update((entries) => ({ ...entries, ...fields }));
   }
 
   protected addService() {
@@ -147,6 +168,7 @@ export class Vehicle {
     if (!confirm('Clear the form? Everything you entered will be lost.')) return;
     this.untouched.set(emptyEntries());
     this.form().reset(this.untouched());
+    this.profiles()?.reset();
     this.attachments.set([]);
     this.rejections.set([]);
     this.failed.set(false);

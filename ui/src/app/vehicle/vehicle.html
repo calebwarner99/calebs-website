@@ -1,6 +1,10 @@
 <h1 class="title">Vehicle Report</h1>
 
 <form autocomplete="off">
+  @if (savingAvailable) {
+    <app-vehicle-profiles class="block" [entries]="form().value()" (fill)="fill($event)" />
+  }
+
   <section class="block" aria-labelledby="maintenance">
     <h2 class="title is-4" id="maintenance">Maintenance</h2>
     <div class="columns">

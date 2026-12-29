@@ -1,3 +1,5 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -24,7 +26,12 @@ describe('Vehicle Report', () => {
     URL.createObjectURL = () => 'blob:report';
     URL.revokeObjectURL = () => {};
     TestBed.configureTestingModule({
-      providers: [provideRouter(routes), { provide: ReportPdf, useValue: { create: createPdf } }],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter(routes),
+        { provide: ReportPdf, useValue: { create: createPdf } },
+      ],
     });
   });
 

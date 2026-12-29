@@ -105,6 +105,8 @@ Local mode is for saving private data on your own machine, with no sign-in ([why
 | Requests with a `Host` other than this machine | Accepted | Rejected (403) |
 | Database on another machine | Accepted | Backend refuses to start |
 
+Private data saved so far: Vehicle profiles. Code for private data copies their shape: `@LocalOnly` controllers get the user from `CurrentUser`, and every query checks that user.
+
 The UI does not ask the backend which mode it is in: `savingAvailable` in `ui/src/environments/` is on for development and E2E, and off for production.
 
 ### Backups
