@@ -573,7 +573,9 @@ describe('Excel import', () => {
         });
         editRows(workbook, 'Net Worth', (rows) => {
           const liabilities = rows.splice(5, 3);
-          liabilities.forEach((row, i) => rows[i].splice(3, 0, ...row));
+          liabilities.forEach(
+            ([name, amount], i) => (rows[i] = [rows[i][0], rows[i][1], 0, name, amount]),
+          );
         });
         workbook.SheetNames.reverse();
       });
@@ -881,13 +883,38 @@ describe('Excel import', () => {
     });
   });
 
-  it('ignores an enormous sheet that was added, and a cell far away', async () => {
-    const file = await edited((workbook) => {
-      const rows = Array.from({ length: 200_000 }, (_, i) => [i, i, i]);
-      utils.book_append_sheet(workbook, utils.aoa_to_sheet(rows), 'Mine');
-      workbook.Sheets['Budget']['XFD1048576'] = { t: 'n', v: 1 };
-      workbook.Sheets['Budget']['!ref'] = 'A1:XFD1048576';
+  it('ignores an enormous sheet that was added', async () => {
+    const zip = await JSZip.loadAsync(await bytesOf(sample()));
+    const change = async (path: string, from: string, to: string) => {
+      const xml = await zip.file(path)!.async('string');
+      expect(xml).toContain(from);
+      zip.file(path, xml.replace(from, to + from));
+    };
+    await change('xl/workbook.xml', '</sheets>', '<sheet name="Mine" sheetId="9" r:id="mine"/>');
+    const type = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet';
+    await change(
+      'xl/_rels/workbook.xml.rels',
+      '</Relationships>',
+      `<Relationship Id="mine" Type="${type}" Target="worksheets/mine.xml"/>`,
+    );
+    zip.file('xl/worksheets/mine.xml', '<row><c><v>1</v></c></row>'.repeat(1_000_000));
+    const file = await zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' });
+    expect(await importFile(asFile(file))).toEqual(savedForm(sample()));
+  });
+
+  it('is not held up by a cell far away', async () => {
+    const file = await rewritten({
+      'xl/worksheets/sheet2.xml': (xml) =>
+        xml
+          .replace(/<dimension[^>]*>/, '<dimension ref="A1:XFD1048576"/>')
+          .replace(
+            '</sheetData>',
+            '<row r="1048576"><c r="A1048576"><v>1</v></c><c r="XFD1048576"><v>1</v></c></row></sheetData>',
+          ),
     });
-    expect(await importFile(file)).toEqual(savedForm(sample()));
-  }, 60_000);
+    await open();
+    await choose(file);
+    expect(warning()).toContain('“Budget”: what is in row 1048576 is not part of a table');
+    expect(await accept()).toEqual(savedForm(sample()));
+  });
 });
