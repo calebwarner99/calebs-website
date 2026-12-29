@@ -11,6 +11,7 @@
     "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "pdfjs-dist": "^6.5.438",
-    "typescript": "~6.0.2"
+    "typescript": "~6.0.2",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   }
 }

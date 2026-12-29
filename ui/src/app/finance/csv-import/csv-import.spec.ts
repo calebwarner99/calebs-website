@@ -7,6 +7,7 @@ import {
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { read as readExcel } from 'xlsx';
 import { environment } from '../../../environments/environment';
 import { routes } from '../../app.routes';
 import { CsvMapping } from '../review-storage';
@@ -129,7 +130,7 @@ describe('CSV import', () => {
   const textOf = (element: Element | null) => element?.textContent!.replaceAll(/\s+/g, ' ').trim();
   const heading = () => textOf(page.querySelector('h2'));
   const alert = () => textOf(page.querySelector('[role=alert]'));
-  const status = () => textOf(page.querySelector('.save-status [role=status]'));
+  const status = () => textOf(page.querySelector('.save-status [role=status]:not(#export-status)'));
   const totals = () =>
     Object.fromEntries(
       [...page.querySelectorAll('app-csv-preview dl > div')].map((row) => [
@@ -819,6 +820,111 @@ describe('CSV import', () => {
       expect(second.request.body).toEqual([{ csvName: 'transfers', bucket: 'Gas' }]);
       await reply(second);
       expect(status()).toBe('Saved');
+    });
+  });
+
+  it('is saved with its choices before an export backs up, also those made during that save', async () => {
+    await open(sample());
+    await read([HEADERS, '5,Fuel']);
+    await decide('Fuel', 'Ignore');
+    await click('Accept');
+    await reply(request('PUT', 'reviews/1'));
+    const first = request('PUT', 'csv-mappings');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await choose(csv([HEADERS, '6,Transfers']));
+    // Reading waits for the save, which takes too long here.
+    await vi.advanceTimersByTimeAsync(5000);
+    await settle();
+    await decide('Transfers', 'Ignore');
+    await click('Accept');
+    vi.useRealTimers();
+    URL.createObjectURL = () => 'blob:review';
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockReturnValue();
+
+    await click('Summary');
+    await click('Export to Excel');
+    expect(backend.match(({ url }) => url.endsWith('/backups'))).toEqual([]);
+    await reply(first);
+    for (const late of backend.match(({ method }) => method === 'GET')) await reply(late, []);
+    const second = request('PUT', 'csv-mappings');
+    expect(second.request.body).toEqual([{ csvName: 'transfers', bucket: null }]);
+    expect(requests()).toBe(0);
+    await reply(second);
+    await reply(backend.expectOne({ method: 'POST', url: `${environment.apiBaseUrl}/backups` }));
+    await vi.waitFor(() => expect(download).toHaveBeenCalled(), { timeout: 10_000 });
+    await settle();
+    await reply(request('PUT', 'reviews/1'));
+    expect(page.querySelector('#export-status')!.textContent).toContain('Downloaded');
+    expect(page.querySelector('#failure')).toBeNull();
+  });
+
+  describe('exporting while the choices are being saved', () => {
+    let files: Blob[];
+    let choices: TestRequest;
+
+    beforeEach(async () => {
+      files = [];
+      URL.createObjectURL = (file) => `blob:${files.push(file as Blob)}`;
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockReturnValue();
+      await open(sample());
+      await read([HEADERS, '5,Fuel']);
+      await decide('Fuel', 'Ignore');
+      await click('Accept');
+      await reply(request('PUT', 'reviews/1'));
+      choices = request('PUT', 'csv-mappings');
+      await click('Summary');
+      await click('Export to Excel');
+    });
+
+    const backup = () =>
+      backend.expectOne({ method: 'POST', url: `${environment.apiBaseUrl}/backups` });
+    const exportStatus = () => textOf(page.querySelector('#export-status'));
+
+    async function downloaded() {
+      await vi.waitFor(
+        async () => {
+          await settle();
+          expect(files.length).toBe(1);
+        },
+        { timeout: 10_000 },
+      );
+    }
+
+    it('does not take what is typed meanwhile for a failed save', async () => {
+      await click('Assets');
+      const field = page.querySelector<HTMLInputElement>('#balance-0')!;
+      field.focus();
+      field.value = '12.34';
+      field.dispatchEvent(new Event('input'));
+      await settle();
+      // Still in the field, so not being saved yet.
+      expect(status()).toBe('Saving…');
+      await reply(choices);
+      await reply(backup());
+      await downloaded();
+      expect(page.querySelector('#failure')).toBeNull();
+      expect(exportStatus()).toContain('Downloaded');
+
+      const save = request('PUT', 'reviews/1');
+      expect((save.request.body as Review).assets[0].amount).toBe('12.34');
+      await reply(save);
+      expect(status()).toBe('Saved');
+      const bytes = await new Promise<ArrayBuffer>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as ArrayBuffer);
+        reader.readAsArrayBuffer(files[0]);
+      });
+      expect(readExcel(bytes).Sheets['Net Worth']['B2'].v).toBe(12.34);
+    });
+
+    it('says so when the choices could not be saved', async () => {
+      await fail(choices);
+      await reply(backup());
+      await downloaded();
+      await reply(request('PUT', 'reviews/1'));
+      expect(textOf(page.querySelector('#failure'))).toContain(
+        'Your last changes could not be saved.',
+      );
     });
   });
 

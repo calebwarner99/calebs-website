@@ -9,7 +9,9 @@ import {
 } from '@angular/core';
 import { applyEach, form, FormField, SchemaPath, validate } from '@angular/forms/signals';
 import { environment } from '../../environments/environment';
+import { download } from '../download';
 import { warnBeforeLeaving } from '../leave-warning';
+import { today } from '../today';
 import { AmountField } from './amount-field/amount-field';
 import { UnreadableAttachments } from './attachment-file';
 import { Attachments } from './attachments/attachments';
@@ -22,20 +24,10 @@ import {
   emptyService,
   noTaxes,
   ReportEntries,
-  today,
   withoutEmptyRows,
 } from './report-entries';
 import { ReportPdf } from './report-pdf';
 import { ProfileFields, VehicleProfiles } from './vehicle-profiles/vehicle-profiles';
-
-function download(file: Blob, name: string) {
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(file);
-  link.download = name;
-  link.click();
-  // Some browsers are still reading the file after the click.
-  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-}
 
 function mustBeAmount(field: SchemaPath<string>) {
   validate(field, ({ value }) =>

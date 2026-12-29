@@ -1,6 +1,8 @@
 import { expect, Page, test } from '@playwright/test';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { read, utils } from 'xlsx';
+import { watchLibraries } from '../libraries.js';
 
 const BUILD = '../ui/dist/ui/browser';
 const SITE = 'http://site.invalid';
@@ -78,6 +80,7 @@ for (const { name, path, shows, hides, mayRequest } of APPLETS) {
 
 test('Finance Review sends nothing that is entered, and says so', async ({ page }) => {
   const requested = await serve(page);
+  const libraries = watchLibraries(page);
   await page.goto(SITE + '/finance');
   await expect(page.getByText('Nothing you enter here is saved or sent anywhere.')).toBeVisible();
   const button = (name: string) => page.getByRole('button', { name, exact: true });
@@ -104,6 +107,17 @@ test('Finance Review sends nothing that is entered, and says so', async ({ page 
   await button('Edit Steps').click();
   await page.getByLabel('Asset name').first().fill('Everyday');
   await button('Done').click();
+  await button('Summary').click();
+  expect(await libraries()).toEqual([]);
+  const downloading = page.waitForEvent('download');
+  await button('Export to Excel').click();
+  const { Sheets } = read(readFileSync(await (await downloading).path()));
+  expect(utils.sheet_to_json(Sheets['Net Worth'], { header: 1 })).toContainEqual([
+    'Savings',
+    1234.56,
+  ]);
+  await expect(button('Summary, done')).toBeVisible();
+  expect(await libraries()).toEqual(['xlsx', 'jszip']);
   await button('New Review').click();
   await page.getByLabel('Review name').fill('Another');
   await button('Create Review').click();

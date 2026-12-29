@@ -1,3 +1,5 @@
+import { today } from '../today';
+
 export interface Service {
   description: string;
   notes: string;
@@ -26,13 +28,6 @@ export interface ReportEntries {
   parts: Part[];
   taxes: Taxes;
   signature: { text: string; date: string };
-}
-
-/** Today in the device's time zone, as `YYYY-MM-DD`. */
-export function today(): string {
-  const now = new Date();
-  const twoDigits = (value: number) => String(value).padStart(2, '0');
-  return `${now.getFullYear()}-${twoDigits(now.getMonth() + 1)}-${twoDigits(now.getDate())}`;
 }
 
 export const emptyService = (): Service => ({ description: '', notes: '' });

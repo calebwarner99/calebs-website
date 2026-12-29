@@ -34,7 +34,7 @@
                 "output": "fonts/roboto"
               }
             ],
-            "allowedCommonJsDependencies": ["pdfmake", "pako", "@pdf-lib/upng"],
+            "allowedCommonJsDependencies": ["jszip", "pdfmake", "pako", "@pdf-lib/upng"],
             "styles": ["src/styles.scss"]
           },
           "configurations": {

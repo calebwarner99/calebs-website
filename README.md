@@ -15,6 +15,7 @@ Personal site hosting several applets behind one navbar: Finance Review, Vehicle
 | UI language | TypeScript 6, RxJS 7 |
 | UI look and feel | Bulma, SCSS |
 | UI test and format | Vitest, jsdom, Prettier |
+| Excel (Finance Review) | xlsx, and jszip for bold and wrapped text, loaded only on export |
 | PDF (Vehicle Report) | pdfmake, and pdf-lib for Attachments, loaded only when a Report is generated. Its fonts, Roboto and Dancing Script, are served by the Site |
 | UI packages | npm 12, Node 26 |
 | Backend starters | Spring Web MVC, Validation, Actuator |
@@ -57,11 +58,13 @@ Load only the parts in use; do not import `bulma.min.css`. Add a line to `ui/src
 
 ### Excel export (Finance Review)
 
-Install `xlsx` when Excel export is built, not before. The npm registry stops at 0.18.5, so install from the SheetJS CDN, in `ui/`:
+`xlsx` (SheetJS) comes from the SheetJS CDN, as the npm registry stops at 0.18.5. `ui/` and `e2e/` use the same version. To update it, in each of them, with the new version in both places:
 
 ```sh
-npm i --save https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
+npm i --save https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz   # --save-dev in e2e/
 ```
+
+npm 12 refuses packages from a URL by default. The `.npmrc` in each folder allows them, only for what `package.json` itself lists. The lock file holds the checksum. `npm ci` now needs `cdn.sheetjs.com` to be reachable, also in CI and on Cloudflare.
 
 ## Setup
 
@@ -120,6 +123,16 @@ The Buckets Step imports spending from a CSV. The browser reads the file, which 
 | Encoding | UTF-8, UTF-16 with a byte order mark, or else Windows-1252, as Excel saves "CSV (Comma delimited)" |
 | Amounts | Such as `1234.5`, `$1,234.50`, `-$5`, `$-5` and `($5.00)`, which is negative. A row with anything else is skipped, and listed |
 | Limits | 2 MB, 20,000 rows and 200 different names |
+
+Summary exports the Review to `<today> Finances.xlsx`. The browser makes the file. In local mode it first finishes saving (for at most 5 seconds), then backs up (at most 10), and downloads the file whatever fails, with a warning that says what did. The file holds what is on screen once that is done. For an amount or name that is not valid, it has the last valid one, and the warning says so.
+
+| In the file | |
+|---|---|
+| Sheets | Net Worth, Budget, Checklist and Notes, each only if the Review has such Steps, and a hidden one with what an import needs |
+| Amounts | Exact, shown in whole dollars. Excel holds 15 digits, which is enough for any amount that can be entered, but not always for a total |
+| Long Notes | Go on in the next row after 32,767 characters, the most that fits in a cell. A name that long is cut off, with a warning |
+
+`ui/src/app/finance/excel-format.ts` describes the layout. Any change to it needs a new format version there.
 
 ### Backups
 

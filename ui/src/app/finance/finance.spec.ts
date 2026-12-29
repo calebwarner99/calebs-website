@@ -7,9 +7,12 @@ import {
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import JSZip from 'jszip';
+import { read, utils } from 'xlsx';
 import { environment } from '../../environments/environment';
 import { routes } from '../app.routes';
-import { newReview, Review } from './reviews';
+import { ReviewExcel } from './review-excel';
+import { emptyStep, newReview, Review, Step, StepKind } from './reviews';
 
 const REVIEWS = `${environment.apiBaseUrl}/finance/reviews`;
 
@@ -106,7 +109,8 @@ describe('Finance Review', () => {
   const input = (id: string) => page.querySelector<HTMLInputElement>(`#${id}`)!;
   const heading = () => page.querySelector('h2')!.textContent;
   const alert = () => page.querySelector('[role=alert]')?.textContent?.replaceAll(/\s+/g, ' ');
-  const status = () => page.querySelector('.save-status [role=status]')?.textContent;
+  const status = () =>
+    page.querySelector('.save-status [role=status]:not(#export-status)')?.textContent;
   const errorOf = (id: string) => page.querySelector(`#${id}-error`)?.textContent;
   const stepLabels = () =>
     [...page.querySelectorAll<HTMLButtonElement>('nav button')].map((b) => labelOf(b));
@@ -1629,6 +1633,535 @@ describe('Finance Review', () => {
       expect(stepLabels()).toContain('Notes 2');
       expect(warnsOnClose()).toBe(true);
       expect(requests()).toBe(0);
+    });
+  });
+
+  describe('exporting', () => {
+    const BACKUPS = `${environment.apiBaseUrl}/backups`;
+    const FILE = '2026-07-31 Finances.xlsx';
+    let downloads: { name: string; file: Blob }[];
+
+    beforeEach(() => {
+      downloads = [];
+      let latest: Blob;
+      // jsdom has none.
+      URL.createObjectURL = (file) => {
+        latest = file as Blob;
+        return 'blob:review';
+      };
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+        this: HTMLAnchorElement,
+      ) {
+        downloads.push({ name: this.download, file: latest });
+      });
+    });
+
+    const backup = () => backend.expectOne({ method: 'POST', url: BACKUPS });
+    const notice = () => page.querySelector('#export-status')!.textContent;
+    const failure = () => page.querySelector('#failure')?.textContent;
+
+    /** The libraries take a moment to load. */
+    async function downloaded() {
+      await vi.waitFor(
+        async () => {
+          await settle();
+          expect(downloads.length).toBe(1);
+        },
+        { timeout: 10_000 },
+      );
+      return downloads[0];
+    }
+
+    async function startExport() {
+      await click('Summary');
+      await click('Export to Excel');
+    }
+
+    /** Exports with nothing left to save, and reads the file. */
+    async function exportFile(review: Review, meanwhile = async () => {}) {
+      await open(review);
+      await startExport();
+      await meanwhile();
+      await reply(backup());
+      const { file } = await downloaded();
+      await acceptSaves();
+      const bytes = await new Promise<ArrayBuffer>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as ArrayBuffer);
+        reader.readAsArrayBuffer(file);
+      });
+      const workbook = read(bytes, { cellNF: true, cellStyles: true });
+      const zip = await JSZip.loadAsync(bytes);
+      const xmlOf = async (path: string) =>
+        new DOMParser().parseFromString(await zip.file(path)!.async('string'), 'application/xml');
+      const styles = await xmlOf('xl/styles.xml');
+      const isBold = [...styles.querySelectorAll('font')].map((f) => !!f.querySelector('b'));
+      const formats = [...styles.querySelectorAll('cellXfs xf')].map((xf) => ({
+        bold: isBold[Number(xf.getAttribute('fontId'))],
+        wrapped: xf.querySelector('alignment')!.getAttribute('wrapText') === '1',
+      }));
+      return {
+        workbook,
+        values: (sheet: string) =>
+          utils.sheet_to_json<unknown[]>(workbook.Sheets[sheet], {
+            header: 1,
+            blankrows: true,
+            defval: null,
+          }),
+        formatOf: async (sheet: string, cell: string) => {
+          const number = workbook.SheetNames.indexOf(sheet) + 1;
+          const xml = await xmlOf(`xl/worksheets/sheet${number}.xml`);
+          return formats[Number(xml.querySelector(`c[r=${cell}]`)!.getAttribute('s'))];
+        },
+      };
+    }
+
+    describe('in order', () => {
+      it('finishes the pending save, backs up, then downloads what is on screen', async () => {
+        await open(newReview(JANUARY));
+        await type('balance-0', '12.34');
+        await startExport();
+        const save = request('PUT', '/1');
+        expect(notice()).toBe('Exporting…');
+        expect(requests()).toBe(0);
+        await reply(save);
+        const running = backup();
+        expect(downloads).toEqual([]);
+        await reply(running);
+        expect((await downloaded()).name).toBe(FILE);
+        expect(notice()).toBe(`Downloaded “${FILE}”.`);
+        expect(failure()).toBeUndefined();
+        expect(stepLabels()[6]).toBe('Summary, done');
+        expect(document.activeElement).toBe(button('Export to Excel'));
+
+        const tick = request('PUT', '/1');
+        expect((tick.request.body as Review).steps[6].exported).toBe(true);
+        await reply(tick);
+        expect(status()).toBe('Saved');
+      });
+
+      it('saves nothing for the tick when it is there already', async () => {
+        const review = newReview(JANUARY);
+        review.steps[6].exported = true;
+        await open(review);
+        await click('Summary, done');
+        await click('Export to Excel');
+        await reply(backup());
+        await downloaded();
+        expect(requests()).toBe(0);
+        expect(notice()).toBe(`Downloaded “${FILE}”.`);
+      });
+
+      it('holds what is typed while it runs, and says so on every Step', async () => {
+        const { values } = await exportFile(newReview(JANUARY), async () => {
+          await click('Assets');
+          expect(notice()).toBe('Exporting…');
+          await enter('balance-0', '5');
+          await reply(request('PUT', '/1'));
+          await enter('balance-1', '1-2');
+        });
+        expect(values('Net Worth')[1]).toEqual(['Checking', 5]);
+        expect(failure()).toContain('Not valid: an amount in Assets.');
+      });
+
+      it('ignores a second click, and switching, while it runs', async () => {
+        await open(newReview(JANUARY), newReview(SPRING));
+        await startExport();
+        await click('Export to Excel');
+        expect(button('Export to Excel').getAttribute('aria-disabled')).toBe('true');
+        await pick(1);
+        expect(picked()).toBe(JANUARY.name);
+        await click('Delete');
+        expect(confirm).not.toHaveBeenCalled();
+        await reply(backup());
+        await downloaded();
+        await acceptSaves();
+        await pick(1);
+        await reply(request('GET', '/1'), { id: 1, ...newReview(SPRING) });
+        expect(picked()).toContain('Spring');
+        expect(downloads.length).toBe(1);
+      });
+    });
+
+    describe('when something fails', () => {
+      it('still downloads, and says that saving and the backup failed', async () => {
+        await open(newReview(JANUARY));
+        await type('balance-0', '12.34');
+        await startExport();
+        await fail(request('PUT', '/1'));
+        const detail = 'The folder does not exist';
+        backup().flush({ detail }, { status: 500, statusText: 'Failed' });
+        await downloaded();
+        // The tick is a change, so it tries again.
+        await fail(request('PUT', '/1'));
+        expect(failure()).toBe(
+          `Downloaded “${FILE}”. Your last changes could not be saved. The backup failed: ${detail}`,
+        );
+        expect(notice()).toBe('');
+        expect(scrolledTo).toContain(page.querySelector('#failure'));
+        expect(stepLabels()[6]).toBe('Summary, done');
+      });
+
+      it.each([
+        ['was deleted somewhere else', 404],
+        ['has names that the database refuses', 400],
+      ])('says that saving failed when the Review %s', async (_, code) => {
+        await open(newReview(JANUARY));
+        await enter('balance-0', '5');
+        await fail(request('PUT', '/1'), code);
+        await startExport();
+        // Refused content is tried again on export, while a deleted Review is not.
+        for (const put of backend.match(({ method }) => method === 'PUT')) await fail(put, code);
+        await reply(backup());
+        await downloaded();
+        for (const put of backend.match(({ method }) => method === 'PUT')) await fail(put, code);
+        expect(failure()).toBe(`Downloaded “${FILE}”. Your last changes could not be saved.`);
+      });
+
+      it('says so when the backend is gone', async () => {
+        await open(newReview(JANUARY));
+        await startExport();
+        backup().error(new ProgressEvent('error'));
+        await downloaded();
+        await acceptSaves();
+        expect(failure()).toContain('The backup failed: the backend did not say why.');
+      });
+
+      it('waits no more than 15 seconds for the backend', async () => {
+        // Loaded ahead, as loading takes real time.
+        await import('./excel-document');
+        await open(newReview(JANUARY));
+        vi.useFakeTimers({ now: new Date(), toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+        await type('balance-0', '12.34');
+        await startExport();
+        const hanging = request('PUT', '/1');
+        await vi.advanceTimersByTimeAsync(4999);
+        expect(requests()).toBe(0);
+        await vi.advanceTimersByTimeAsync(1);
+        const slow = backup();
+        await vi.advanceTimersByTimeAsync(9999);
+        expect(downloads).toEqual([]);
+        await vi.advanceTimersByTimeAsync(1);
+        await downloaded();
+        expect(failure()).toBe(
+          `Downloaded “${FILE}”. Your last changes are still being saved. ` +
+            'The backup was not finished in time.',
+        );
+        await reply(slow);
+        await reply(hanging);
+        // The tick came after what that one saved.
+        await acceptSaves();
+        expect(status()).toBe('Saved');
+      });
+
+      it('says when something typed is not in the file', async () => {
+        await open(newReview(JANUARY));
+        await enter('balance-0', '5');
+        await reply(request('PUT', '/1'));
+        await enter('balance-0', 'about 6');
+        await startExport();
+        await reply(backup());
+        const { file } = await downloaded();
+        await acceptSaves();
+        expect(file.size).toBeGreaterThan(0);
+        expect(failure()).toBe(
+          `Downloaded “${FILE}”. Not valid: an amount in Assets. The file has the last valid amount or ` +
+            'name instead. Where there was none, an amount is blank, and an entry without a name is left out.',
+        );
+      });
+
+      it('offers to try again when the file could not be created, without a tick', async () => {
+        await open(newReview(JANUARY));
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const load = vi.spyOn(TestBed.inject(ReviewExcel), 'load');
+        load.mockRejectedValueOnce(new Error('Not loaded'));
+        await startExport();
+        await fail(backup());
+        expect(failure()).toBe(
+          'Could not create the Excel file. Try again. The backup failed: the backend did not say why.',
+        );
+        expect(notice()).toBe('');
+        expect(stepLabels()[6]).toBe('Summary');
+        await click('Export to Excel');
+        expect(failure()).toBeUndefined();
+        await reply(backup());
+        await downloaded();
+        await acceptSaves();
+      });
+    });
+
+    it('warns before leaving while it runs, and then downloads nothing', async () => {
+      await open(newReview(JANUARY));
+      await startExport();
+      const running = backup();
+      expect(warnsOnClose()).toBe(true);
+      const router = TestBed.inject(Router);
+      await router.navigateByUrl('/punsite');
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('will not get the file'));
+      await reply(running);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await settle();
+      expect(downloads).toEqual([]);
+      expect(requests()).toBe(0);
+    });
+
+    it('only downloads when saving is off', async () => {
+      environment.savingAvailable = false;
+      await visit();
+      await click('Create Review');
+      await enter('balance-0', '12.34');
+      await startExport();
+      expect((await downloaded()).name).toBe(FILE);
+      expect(notice()).toBe(`Downloaded “${FILE}”.`);
+      expect(stepLabels()[6]).toBe('Summary, done');
+      expect(requests()).toBe(0);
+    });
+
+    describe('the file', () => {
+      const step = (kind: StepKind, title: string, change: Partial<Step> = {}): Step => ({
+        ...emptyStep(kind, title),
+        ...change,
+      });
+
+      it('holds every Step on its sheet, and the rest on a hidden one', async () => {
+        const review = newReview(SPRING);
+        review.assets = [
+          { name: 'Checking', amount: '1234.56' },
+          { name: 'Savings', amount: null },
+          { name: 'Investments', amount: '-0.10' },
+        ];
+        review.liabilities = [
+          { name: 'Loans', amount: '0.20' },
+          { name: 'Credit cards', amount: '0.00' },
+        ];
+        review.buckets = [
+          bucket('Groceries', '100.10', '300.30'),
+          bucket('Gas', '100.10', '300.31'),
+          bucket('Travel', null, '5.00'),
+          bucket('Gifts', '10.00', null),
+        ];
+        review.steps[4].items[1].ticked = true;
+        review.steps[5].notes = 'Two\nlines';
+        const { workbook, values, formatOf } = await exportFile(review);
+
+        expect(workbook.SheetNames).toEqual([
+          'Net Worth',
+          'Budget',
+          'Checklist',
+          'Notes',
+          'Finance Review',
+        ]);
+        expect(workbook.Workbook!.Sheets!.map(({ Hidden }) => Hidden)).toEqual([0, 0, 0, 0, 1]);
+        expect(values('Net Worth')).toEqual([
+          ['Asset', 'Amount'],
+          ['Checking', 1234.56],
+          ['Savings', null],
+          ['Investments', -0.1],
+          [null, null],
+          ['Liability', 'Amount'],
+          ['Loans', 0.2],
+          ['Credit cards', 0],
+          [null, null],
+          ['Net Worth', 1234.26],
+        ]);
+        const sheet = workbook.Sheets['Net Worth'];
+        expect(sheet['B3']).toBeUndefined();
+        expect(sheet['B10'].f).toBe('ROUND(SUM(B2:B5)-SUM(B7:B9),2)');
+        for (const cell of ['B2', 'B8', 'B10']) expect(sheet[cell].z).toBe('"$"#,##0');
+        expect(values('Budget')).toEqual([
+          ['Bucket', 'Monthly Target', 'Target for the Review', 'Actual', 'Status'],
+          ['Groceries', 100.1, 300.3, 300.3, 'Within Target'],
+          ['Gas', 100.1, 300.3, 300.31, 'Over Target'],
+          ['Travel', null, null, 5, null],
+          ['Gifts', 10, 30, null, null],
+        ]);
+        expect(values('Checklist')).toEqual([
+          ['Checklist', null],
+          ['Item', 'Done'],
+          ['Include bank statements', 'No'],
+          ['Include credit card purchases', 'Yes'],
+        ]);
+        expect(values('Notes')).toEqual([
+          ['Title', 'Notes'],
+          ['Notes', 'Two\nlines'],
+        ]);
+        expect(values('Finance Review')).toEqual([
+          ['Format version', 1, null],
+          ['Review name', 'Spring', null],
+          ['Start month', '2026-03', null],
+          ['End month', '2026-05', null],
+          [null, null, null],
+          ['Order', 'Kind', 'Title'],
+          [1, 'ASSETS', 'Assets'],
+          [2, 'LIABILITIES', 'Liabilities'],
+          [3, 'NET_WORTH', 'Net Worth'],
+          [4, 'BUCKETS', 'Buckets'],
+          [5, 'CHECKLIST', 'Checklist'],
+          [6, 'NOTES', 'Notes'],
+          [7, 'SUMMARY', 'Summary'],
+        ]);
+
+        const boldCells = {
+          'Net Worth': ['A1', 'B1', 'A6', 'B6', 'A10', 'B10'],
+          Budget: ['A1', 'E1'],
+          Checklist: ['A1', 'A2', 'B2'],
+          Notes: ['A1', 'B1', 'A2'],
+        };
+        for (const [name, cells] of Object.entries(boldCells)) {
+          for (const cell of cells) {
+            expect((await formatOf(name, cell)).bold, `${name} ${cell}`).toBe(true);
+          }
+        }
+        expect(await formatOf('Net Worth', 'A2')).toEqual({ bold: false, wrapped: true });
+        expect(await formatOf('Net Worth', 'B2')).toEqual({ bold: false, wrapped: false });
+        expect(await formatOf('Notes', 'B2')).toEqual({ bold: false, wrapped: true });
+      });
+
+      it('keeps Checklists and Notes with the same title apart, in their order', async () => {
+        const review = newReview(JANUARY);
+        const items = (name: string) => ({ items: [{ name, ticked: true }] });
+        review.steps = [
+          step('NOTES', 'Same', { notes: 'First' }),
+          step('CHECKLIST', 'Same', items('One')),
+          step('CHECKLIST', 'Same', items('Two')),
+          step('CHECKLIST', 'Empty'),
+          step('NOTES', 'Same', { notes: 'Second' }),
+          step('NOTES', 'Blank'),
+          step('SUMMARY', 'Summary'),
+        ];
+        Object.assign(review, { assets: [], liabilities: [], buckets: [] });
+        const { workbook, values } = await exportFile(review);
+        expect(workbook.SheetNames).toEqual(['Checklist', 'Notes', 'Finance Review']);
+        expect(values('Checklist')).toEqual([
+          ['Same', null],
+          ['Item', 'Done'],
+          ['One', 'Yes'],
+          [null, null],
+          ['Same', null],
+          ['Item', 'Done'],
+          ['Two', 'Yes'],
+          [null, null],
+          ['Empty', null],
+          ['Item', 'Done'],
+        ]);
+        expect(values('Notes')).toEqual([
+          ['Title', 'Notes'],
+          ['Same', 'First'],
+          ['Same', 'Second'],
+          ['Blank', null],
+        ]);
+      });
+
+      it.each([
+        [
+          'without Liabilities',
+          ['ASSETS'] as const,
+          [
+            ['Asset', 'Amount'],
+            ['Checking', 5],
+            [null, null],
+            ['Net Worth', 5],
+          ],
+          'ROUND(SUM(B2:B3),2)',
+        ],
+        [
+          'without Assets',
+          ['LIABILITIES'] as const,
+          [
+            ['Liability', 'Amount'],
+            [null, null],
+            ['Net Worth', 0],
+          ],
+          'ROUND(-SUM(B2:B2),2)',
+        ],
+      ])('sums up the Net Worth sheet %s', async (_, kinds, expected, formula) => {
+        const review = newReview(JANUARY);
+        review.steps = [...kinds.map((kind) => step(kind, kind)), step('SUMMARY', 'Summary')];
+        const hasAssets = review.steps[0].kind === 'ASSETS';
+        review.assets = hasAssets ? [{ name: 'Checking', amount: '5.00' }] : [];
+        review.liabilities = [];
+        review.buckets = [];
+        const { workbook, values } = await exportFile(review);
+        expect(workbook.SheetNames).toEqual(['Net Worth', 'Finance Review']);
+        expect(values('Net Worth')).toEqual(expected);
+        expect(workbook.Sheets['Net Worth'][`B${expected.length}`].f).toBe(formula);
+      });
+
+      it('has a sheet to show, as Excel needs one, when the Review has nothing', async () => {
+        const review = newReview(JANUARY);
+        review.steps = [
+          step('NET_WORTH', 'Net Worth', { viewed: true }),
+          step('SUMMARY', 'Summary'),
+        ];
+        Object.assign(review, { assets: [], liabilities: [], buckets: [] });
+        const { workbook } = await exportFile(review);
+        expect(workbook.SheetNames).toEqual(['Nothing to show', 'Finance Review']);
+      });
+
+      it('holds the largest amounts exactly, in columns that are wide enough', async () => {
+        const review = newReview(JANUARY);
+        review.assets = [{ name: 'Most', amount: '9999999999999.99' }];
+        review.liabilities = [{ name: 'Least', amount: '-9999999999999.98' }];
+        const { workbook, values } = await exportFile(review);
+        expect(values('Net Worth')[1]).toEqual(['Most', 9999999999999.99]);
+        expect(values('Net Worth')[4]).toEqual(['Least', -9999999999999.98]);
+        const [, amounts] = workbook.Sheets['Net Worth']['!cols']!;
+        expect(amounts.wch!).toBeGreaterThan('-$10,000,000,000,000'.length);
+      });
+
+      it('keeps text as it is, whatever is in it', async () => {
+        const texts = [
+          '=1+1',
+          '+1',
+          '-1',
+          '@SUM(A1)',
+          ' spaces around ',
+          '123',
+          '2026-01',
+          'TRUE',
+          '_x0041_ and _x005F_',
+          'a\u000bb\u0001c\uffffd',
+          'tab\tand\nlines and\rmore',
+          '<b>&amp;"\'</b>',
+          '👩‍👩‍👧 é 漢字',
+        ];
+        const review = newReview(JANUARY);
+        review.assets = texts.map((name) => ({ name, amount: null }));
+        review.steps[5].notes = texts.join('\n');
+        const { workbook, values } = await exportFile(review);
+        const names = values('Net Worth').slice(1, texts.length + 1);
+        expect(names.map(([name]) => name)).toEqual(texts);
+        expect(values('Notes')[1][1]).toBe(texts.join('\n'));
+        const { t, f } = workbook.Sheets['Net Worth']['A2'];
+        expect([t, f]).toEqual(['s', undefined]);
+      });
+
+      it.each([
+        ['plain', 'abcdefghi\n'.repeat(8000)],
+        // Every part would end in the middle of an emoji.
+        ['with emoji', 'x' + '😀'.repeat(40_000)],
+        ['that needs escaping', '_x0041_'.repeat(9000)],
+      ])('goes on in the next rows with Notes too long for a cell, %s', async (_, notes) => {
+        const review = newReview(JANUARY);
+        review.steps[5].notes = notes;
+        const { values } = await exportFile(review);
+        const [, first, ...rest] = values('Notes');
+        expect(first[0]).toBe('Notes');
+        expect(rest.length).toBeGreaterThan(1);
+        expect(rest.filter(([title]) => title !== null)).toEqual([]);
+        const parts = [first, ...rest].map(([, part]) => part as string);
+        expect(parts.join('')).toBe(notes);
+        expect(parts.filter((part) => /^[\uDC00-\uDFFF]/.test(part))).toEqual([]);
+        expect(failure()).toBeUndefined();
+      });
+
+      it('says that a name too long for Excel is cut off', async () => {
+        const review = newReview(JANUARY);
+        review.assets[0].name = 'x'.repeat(40_000);
+        const { values } = await exportFile(review);
+        expect(values('Net Worth')[1]).toEqual(['x'.repeat(32_767), null]);
+        expect(failure()).toContain('A name is too long for Excel, and is cut off in the file.');
+      });
     });
   });
 

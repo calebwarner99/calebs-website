@@ -1,3 +1,12 @@
+<button
+  type="button"
+  class="button block"
+  [class.is-loading]="exporting()"
+  [attr.aria-disabled]="disabled()"
+  (click)="exported.emit()"
+>
+  Export to Excel
+</button>
 @for (step of steps(); track step.key) {
   <section class="block" [attr.aria-labelledby]="'summary-step-' + step.key">
     <h3 class="title is-5" [id]="'summary-step-' + step.key">{{ step.title }}</h3>
