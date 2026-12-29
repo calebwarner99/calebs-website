@@ -129,7 +129,7 @@ describe('CSV import', () => {
   const textOf = (element: Element | null) => element?.textContent!.replaceAll(/\s+/g, ' ').trim();
   const heading = () => textOf(page.querySelector('h2'));
   const alert = () => textOf(page.querySelector('[role=alert]'));
-  const status = () => textOf(page.querySelector('.save-status [role=status]'));
+  const status = () => textOf(page.querySelector('.save-status [role=status]:not(#export-status)'));
   const totals = () =>
     Object.fromEntries(
       [...page.querySelectorAll('app-csv-preview dl > div')].map((row) => [
@@ -820,6 +820,41 @@ describe('CSV import', () => {
       await reply(second);
       expect(status()).toBe('Saved');
     });
+  });
+
+  it('is saved with its choices before an export backs up, also those made during that save', async () => {
+    await open(sample());
+    await read([HEADERS, '5,Fuel']);
+    await decide('Fuel', 'Ignore');
+    await click('Accept');
+    await reply(request('PUT', 'reviews/1'));
+    const first = request('PUT', 'csv-mappings');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await choose(csv([HEADERS, '6,Transfers']));
+    // Reading waits for the save, which takes too long here.
+    await vi.advanceTimersByTimeAsync(5000);
+    await settle();
+    await decide('Transfers', 'Ignore');
+    await click('Accept');
+    vi.useRealTimers();
+    URL.createObjectURL = () => 'blob:review';
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockReturnValue();
+
+    await click('Summary');
+    await click('Export to Excel');
+    expect(backend.match(({ url }) => url.endsWith('/backups'))).toEqual([]);
+    await reply(first);
+    for (const late of backend.match(({ method }) => method === 'GET')) await reply(late, []);
+    const second = request('PUT', 'csv-mappings');
+    expect(second.request.body).toEqual([{ csvName: 'transfers', bucket: null }]);
+    expect(requests()).toBe(0);
+    await reply(second);
+    await reply(backend.expectOne({ method: 'POST', url: `${environment.apiBaseUrl}/backups` }));
+    await vi.waitFor(() => expect(download).toHaveBeenCalled(), { timeout: 10_000 });
+    await settle();
+    await reply(request('PUT', 'reviews/1'));
+    expect(page.querySelector('#export-status')!.textContent).toContain('Downloaded');
+    expect(page.querySelector('#failure')).toBeNull();
   });
 
   it('sends nothing with saving off, and remembers choices until the visitor leaves', async () => {

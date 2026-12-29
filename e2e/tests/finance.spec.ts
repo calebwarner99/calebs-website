@@ -676,3 +676,32 @@ test('exports to Excel also when saving and the backup fail, on a phone', async 
   await expect(warning).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });
+
+for (const viewport of [
+  { width: 1280, height: 720 },
+  { width: 375, height: 740 },
+]) {
+  test(`shows how an export goes without moving the button, ${viewport.width} wide`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await openNew(page);
+    await step(page, 'Summary').click();
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(BACKUPS, async (route) => {
+      await held;
+      await route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
+    });
+    const place = async () => (await button(page, 'Export to Excel').boundingBox())!.y;
+    const before = await place();
+    const exporting = exportReview(page);
+    await expect(page.getByText('Exporting…')).toBeInViewport({ ratio: 1 });
+    expect(await place()).toBe(before);
+    answer();
+    await exporting;
+    await expect(page.getByText(/^Downloaded/)).toBeInViewport({ ratio: 1 });
+    expect(await place()).toBe(before);
+    await expect(button(page, 'Export to Excel')).toBeFocused();
+  });
+}

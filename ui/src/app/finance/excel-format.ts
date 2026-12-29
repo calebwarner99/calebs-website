@@ -2,7 +2,10 @@
  * How a Review is laid out in an exported Excel file, for whatever reads one back.
  *
  * Every table starts with its header row, and ends before a blank row or at the end of the sheet. Someone may
- * have filled in that blank row in Excel, and then the next header row or "Net Worth" ends the table.
+ * have filled in that blank row in Excel. Then Assets end before the header of Liabilities, a Checklist ends
+ * before the title of the next one, which is the row directly above the next header, and the last table on "Net
+ * Worth" ends before the total. An Asset or Liability can be named "Net Worth" too: only the last row with that
+ * name, the one with the formula, is the total.
  *
  * "Net Worth": the table of Assets, the table of Liabilities, then a row "Net Worth" with a formula.
  * "Budget": the table of Buckets. The Target for the Review and the Status are worked out from the rest.

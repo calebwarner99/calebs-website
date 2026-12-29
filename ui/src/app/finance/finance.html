@@ -226,6 +226,8 @@
         Done
       </button>
     }
+    <!-- Here, to be in view on every Step, and to move no button when it appears. -->
+    <p role="status" id="export-status">{{ exportStatus() }}</p>
     @if (invalid()) {
       <p class="invalid">Not valid, so not used: {{ invalid() }}.</p>
     }

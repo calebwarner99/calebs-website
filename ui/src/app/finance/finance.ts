@@ -51,6 +51,10 @@ import { within } from './time-limit';
 const SAVE_WITHIN_MS = 5000;
 const BACK_UP_WITHIN_MS = 10_000;
 
+const INSTEAD_OF_INVALID =
+  'The file has the last valid amount or name instead. Where there was none, an amount is blank, and an ' +
+  'entry without a name is left out.';
+
 @Component({
   // Leaving a field saves at once, so that going elsewhere right after finds everything saved.
   host: { '(focusout)': 'autosave.hurry()' },
@@ -129,6 +133,10 @@ export class Finance implements OnInit {
   private latestSwitch = 0;
   protected readonly failure = signal('');
   protected readonly notice = signal('');
+  private readonly downloaded = signal('');
+  protected readonly exportStatus = computed(() =>
+    this.busy() === 'export' ? 'Exporting…' : this.downloaded(),
+  );
 
   /** The newest months first. A Review that was never saved has no id. */
   protected readonly options = computed(() => {
@@ -285,6 +293,7 @@ export class Finance implements OnInit {
   protected goTo(index: number) {
     if (index < 0 || index >= this.steps().length) return;
     this.notice.set('');
+    this.downloaded.set('');
     this.show(index);
     this.focusNow('#step-title');
     const [list, title] = ['ol', '#step-title'].map((one) => this.element.querySelector(one)!);
@@ -503,17 +512,17 @@ export class Finance implements OnInit {
     await this.load();
   }
 
-  /** Downloads the Review as it is now, whatever fails before that. */
+  /** Downloads the Review as it is on screen once saving and the backup are done, whether they worked or not. */
   protected async export({ key, exported }: OpenStep) {
     if (this.busy()) return;
     this.clearMessages();
     this.busy.set('export');
-    this.notice.set('Exporting…');
-    const review = savedForm(this.review()!);
-    const invalid = this.invalid();
+    const problems: string[] = [];
     try {
-      const problems = [await this.finishSaving(), await this.backUp()];
-      const { file, isCut } = await this.excel.create(review);
+      problems.push(await this.finishSaving(), await this.backUp());
+      const createFile = await this.excel.load();
+      const invalid = this.invalid();
+      const { file, isCut } = await createFile(savedForm(this.review()!));
       if (this.destroyRef.destroyed) return;
       const name = `${today()} Finances.xlsx`;
       download(file, name);
@@ -521,20 +530,21 @@ export class Finance implements OnInit {
         this.editEntry(key, { exported: true });
         void this.autosave.flush();
       }
-      if (invalid) problems.push(`Not in the file, as it is not valid: ${invalid}.`);
+      if (invalid) problems.push(`Not valid: ${invalid}. ${INSTEAD_OF_INVALID}`);
       if (isCut) problems.push('A name is too long for Excel, and is cut off in the file.');
-      const warnings = problems.filter((problem) => problem);
       const done = `Downloaded “${name}”.`;
-      this.clearMessages();
-      if (warnings.length) this.fail([done, ...warnings].join(' '));
-      else this.notice.set(done);
+      if (problems.some((problem) => problem)) this.failExport(done, problems);
+      else this.downloaded.set(done);
     } catch (error) {
       console.error(error);
-      this.clearMessages();
-      this.fail('Could not create the Excel file. Try again.');
+      this.failExport('Could not create the Excel file. Try again.', problems);
     } finally {
       this.busy.set(undefined);
     }
+  }
+
+  private failExport(outcome: string, problems: string[]) {
+    this.fail([outcome, ...problems.filter((problem) => problem)].join(' '));
   }
 
   /** Returns what went wrong, if anything. */
@@ -566,6 +576,7 @@ export class Finance implements OnInit {
   private clearMessages() {
     this.failure.set('');
     this.notice.set('');
+    this.downloaded.set('');
   }
 
   private fail(message: string) {

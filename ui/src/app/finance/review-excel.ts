@@ -10,8 +10,9 @@ export interface ReviewFile {
 /** Turns a Review into an Excel file. The Excel libraries are large, so they load on first use. */
 @Injectable({ providedIn: 'root' })
 export class ReviewExcel {
-  async create(review: Review): Promise<ReviewFile> {
+  /** Returns what creates the file. Loading can take a while, in which the Review may still change. */
+  async load(): Promise<(review: Review) => Promise<ReviewFile>> {
     const { createExcelFile } = await import('./excel-document');
-    return createExcelFile(review);
+    return createExcelFile;
   }
 }

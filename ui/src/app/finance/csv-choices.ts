@@ -18,6 +18,7 @@ export class CsvChoices {
   readonly failed = signal(false);
   readonly saving = signal(false);
   readonly upToDate = computed(() => !this.unsaved().length);
+  private running = Promise.resolve(true);
 
   constructor(private readonly storage: ReviewStorage) {}
 
@@ -35,12 +36,15 @@ export class CsvChoices {
     await this.save();
   }
 
-  /** Returns whether everything is saved. */
-  async save(): Promise<boolean> {
-    if (this.saving()) return false;
+  /** Saves everything, also what is chosen meanwhile. Returns whether that worked. */
+  save(): Promise<boolean> {
+    if (!this.saving()) this.running = this.saveAll();
+    return this.running;
+  }
+
+  private async saveAll(): Promise<boolean> {
     this.saving.set(true);
     try {
-      // Also what is chosen meanwhile.
       while (!this.upToDate()) {
         const sent = this.unsaved();
         await this.storage.saveMappings(sent);

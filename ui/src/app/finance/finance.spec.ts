@@ -109,7 +109,8 @@ describe('Finance Review', () => {
   const input = (id: string) => page.querySelector<HTMLInputElement>(`#${id}`)!;
   const heading = () => page.querySelector('h2')!.textContent;
   const alert = () => page.querySelector('[role=alert]')?.textContent?.replaceAll(/\s+/g, ' ');
-  const status = () => page.querySelector('.save-status [role=status]')?.textContent;
+  const status = () =>
+    page.querySelector('.save-status [role=status]:not(#export-status)')?.textContent;
   const errorOf = (id: string) => page.querySelector(`#${id}-error`)?.textContent;
   const stepLabels = () =>
     [...page.querySelectorAll<HTMLButtonElement>('nav button')].map((b) => labelOf(b));
@@ -1656,7 +1657,7 @@ describe('Finance Review', () => {
     });
 
     const backup = () => backend.expectOne({ method: 'POST', url: BACKUPS });
-    const notice = () => page.querySelector('p[role=status]')!.textContent;
+    const notice = () => page.querySelector('#export-status')!.textContent;
     const failure = () => page.querySelector('#failure')?.textContent;
 
     /** The libraries take a moment to load. */
@@ -1677,9 +1678,10 @@ describe('Finance Review', () => {
     }
 
     /** Exports with nothing left to save, and reads the file. */
-    async function exportFile(review: Review) {
+    async function exportFile(review: Review, meanwhile = async () => {}) {
       await open(review);
       await startExport();
+      await meanwhile();
       await reply(backup());
       const { file } = await downloaded();
       await acceptSaves();
@@ -1748,6 +1750,18 @@ describe('Finance Review', () => {
         await downloaded();
         expect(requests()).toBe(0);
         expect(notice()).toBe(`Downloaded “${FILE}”.`);
+      });
+
+      it('holds what is typed while it runs, and says so on every Step', async () => {
+        const { values } = await exportFile(newReview(JANUARY), async () => {
+          await click('Assets');
+          expect(notice()).toBe('Exporting…');
+          await enter('balance-0', '5');
+          await reply(request('PUT', '/1'));
+          await enter('balance-1', '1-2');
+        });
+        expect(values('Net Worth')[1]).toEqual(['Checking', 5]);
+        expect(failure()).toContain('Not valid: an amount in Assets.');
       });
 
       it('ignores a second click, and switching, while it runs', async () => {
@@ -1835,18 +1849,22 @@ describe('Finance Review', () => {
         await acceptSaves();
         expect(file.size).toBeGreaterThan(0);
         expect(failure()).toBe(
-          `Downloaded “${FILE}”. Not in the file, as it is not valid: an amount in Assets.`,
+          `Downloaded “${FILE}”. Not valid: an amount in Assets. The file has the last valid amount or ` +
+            'name instead. Where there was none, an amount is blank, and an entry without a name is left out.',
         );
       });
 
       it('offers to try again when the file could not be created, without a tick', async () => {
         await open(newReview(JANUARY));
         vi.spyOn(console, 'error').mockImplementation(() => {});
-        const create = vi.spyOn(TestBed.inject(ReviewExcel), 'create');
-        create.mockRejectedValueOnce(new Error('Not loaded'));
+        const load = vi.spyOn(TestBed.inject(ReviewExcel), 'load');
+        load.mockRejectedValueOnce(new Error('Not loaded'));
         await startExport();
-        await reply(backup());
-        expect(failure()).toBe('Could not create the Excel file. Try again.');
+        await fail(backup());
+        expect(failure()).toBe(
+          'Could not create the Excel file. Try again. The backup failed: the backend did not say why.',
+        );
+        expect(notice()).toBe('');
         expect(stepLabels()[6]).toBe('Summary');
         await click('Export to Excel');
         expect(failure()).toBeUndefined();

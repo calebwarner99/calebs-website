@@ -124,7 +124,7 @@ The Buckets Step imports spending from a CSV. The browser reads the file, which 
 | Amounts | Such as `1234.5`, `$1,234.50`, `-$5`, `$-5` and `($5.00)`, which is negative. A row with anything else is skipped, and listed |
 | Limits | 2 MB, 20,000 rows and 200 different names |
 
-Summary exports the Review to `<today> Finances.xlsx`. The browser makes the file. In local mode it first finishes saving (for at most 5 seconds), then backs up (at most 10), and downloads the file whatever fails, with a warning that says what did. What is not valid is not in the file, which the warning says too.
+Summary exports the Review to `<today> Finances.xlsx`. The browser makes the file. In local mode it first finishes saving (for at most 5 seconds), then backs up (at most 10), and downloads the file whatever fails, with a warning that says what did. The file holds what is on screen once that is done. For an amount or name that is not valid, it has the last valid one, and the warning says so.
 
 | In the file | |
 |---|---|
