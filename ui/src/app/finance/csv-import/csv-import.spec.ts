@@ -374,6 +374,17 @@ describe('CSV import', () => {
       expect(nonzero()).toEqual({ Gas: '$5' });
     });
 
+    it('lists many skipped rows a part at a time, down to the last', async () => {
+      await read([HEADERS, '5,Gas', ...new Array<string>(450).fill('x,Gas')]);
+      expect(skipped().length).toBe(200);
+      await click('Show more skipped rows (250 left)');
+      expect(textOf(document.activeElement)).toContain('Row 203:');
+      await click('Show more skipped rows (50 left)');
+      expect(skipped().length).toBe(450);
+      expect(textOf(document.activeElement)).toContain('Row 403:');
+      expect(page.querySelector('.more')).toBeNull();
+    });
+
     it('shows why no row can be used, without a way to accept', async () => {
       await read([HEADERS, 'x,Gas', '5,']);
       expect(alert()).toContain('None of the rows in this file can be used');

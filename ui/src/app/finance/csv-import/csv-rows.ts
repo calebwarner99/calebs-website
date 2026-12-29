@@ -29,6 +29,30 @@ function endOfQuotes(text: string, open: number): number {
   return quote < 0 ? -1 : quote + 1;
 }
 
+interface Field {
+  value: string;
+  /** Where the comma or line break after it is. */
+  end: number;
+  wellFormed: boolean;
+}
+
+/** Undefined if it has a quote that is never closed. */
+function readField(text: string, from: number): Field | undefined {
+  const end = endOfField(text, from);
+  const value = text.slice(from, end);
+  // Elsewhere in a field, a quote is an ordinary character, as in 5" pipe.
+  if (!value.trimStart().startsWith('"')) return { value, end, wellFormed: true };
+  const open = from + value.indexOf('"');
+  const close = endOfQuotes(text, open);
+  if (close < 0) return undefined;
+  const quotedEnd = endOfField(text, close);
+  return {
+    value: text.slice(open + 1, close - 1).replaceAll('""', '"'),
+    end: quotedEnd,
+    wellFormed: !text.slice(close, quotedEnd).trim(),
+  };
+}
+
 /** Splits comma-separated values into rows. */
 export function splitCsv(text: string): CsvRow[] {
   const rows: CsvRow[] = [];
@@ -37,20 +61,11 @@ export function splitCsv(text: string): CsvRow[] {
     const start = at;
     const row = { number: rows.length + 1, fields: [] as string[], text: '', wellFormed: true };
     for (;;) {
-      let end = endOfField(text, at);
-      const field = text.slice(at, end);
-      // Elsewhere in a field, a quote is an ordinary character, as in 5" pipe.
-      if (field.trimStart().startsWith('"')) {
-        const open = at + field.indexOf('"');
-        const close = endOfQuotes(text, open);
-        if (close < 0) throw new UnclosedQuote(row.number);
-        end = endOfField(text, close);
-        if (text.slice(close, end).trim()) row.wellFormed = false;
-        row.fields.push(text.slice(open + 1, close - 1).replaceAll('""', '"'));
-      } else {
-        row.fields.push(field);
-      }
-      at = end;
+      const field = readField(text, at);
+      if (!field) throw new UnclosedQuote(row.number);
+      row.fields.push(field.value);
+      row.wellFormed &&= field.wellFormed;
+      at = field.end;
       if (text[at] !== ',') break;
       at++;
     }

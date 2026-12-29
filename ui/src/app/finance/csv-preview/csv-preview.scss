@@ -3,8 +3,8 @@
   overflow-wrap: anywhere;
 }
 
-// Focused only to bring what is below it into view and to screen readers.
-h2:focus {
+// Focused only to bring them into view and to screen readers.
+:is(h2, li):focus {
   outline: none;
 }
 
@@ -37,9 +37,6 @@ dd {
 li {
   padding-block: 0.5rem;
   border-bottom: 1px solid var(--bulma-border);
-  // A file can have thousands, which need not be laid out until they are scrolled to.
-  content-visibility: auto;
-  contain-intrinsic-size: auto 4rem;
 }
 
 .raw {

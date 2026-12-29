@@ -1,8 +1,20 @@
-import { Component, computed, ElementRef, inject, input, output, signal } from '@angular/core';
+import {
+  ChangeDetectorRef,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import { formatRounded, isTooLarge, toAmount } from '../amounts';
 import { CsvContents } from '../csv-import/csv-import';
 import { nextKey, OpenReview, withUsedNames } from '../entries';
 import { CsvMapping } from '../review-storage';
+
+/** How many skipped rows show at first, and more at a time. All of thousands would freeze the page. */
+const SKIPPED_AT_A_TIME = 200;
 
 /** What to do with a name that no Bucket has: the key of a Bucket to add it to, or one of these. */
 type Choice = number | 'new' | 'ignore';
@@ -54,12 +66,19 @@ function replaceActuals(
 export class CsvPreview {
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   readonly contents = input.required<CsvContents>();
   readonly buckets = input.required<OpenReview['buckets']>();
   readonly accepted = output<AcceptedCsv>();
   readonly cancelled = output<void>();
 
   protected readonly spending = computed(() => this.contents().spending);
+
+  private readonly skippedShown = signal(SKIPPED_AT_A_TIME);
+  protected readonly skipped = computed(() =>
+    this.spending().skipped.slice(0, this.skippedShown()),
+  );
 
   /** By name in lower case. */
   private readonly bucketKeys = computed(
@@ -128,6 +147,14 @@ export class CsvPreview {
   protected choose(name: string, value: string) {
     const choice = value === 'new' || value === 'ignore' ? value : Number(value);
     this.chosen.update((chosen) => new Map(chosen).set(name, choice));
+  }
+
+  /** Moves the focus to the first row that is new, as the button goes away in the end. */
+  protected showMore() {
+    const shown = this.skippedShown();
+    this.skippedShown.set(shown + SKIPPED_AT_A_TIME);
+    this.changeDetector.detectChanges();
+    this.element.querySelectorAll('li')[shown].focus();
   }
 
   protected accept() {
