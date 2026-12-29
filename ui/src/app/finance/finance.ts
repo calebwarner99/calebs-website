@@ -1,5 +1,6 @@
 import {
   afterNextRender,
+  afterRenderEffect,
   ChangeDetectorRef,
   Component,
   computed,
@@ -76,7 +77,8 @@ export class Finance {
     isLoading: this.loading,
     error: this.loadError,
     reload: () => {
-      void this.load();
+      // Retry goes away once it worked, and the focus with it.
+      void this.load().then(() => this.recoverFocus());
       return true;
     },
   };
@@ -150,6 +152,13 @@ export class Finance {
     // The visitor may leave in spite of the warning.
     this.destroyRef.onDestroy(() => {
       if (!this.autosave.problem()) void this.autosave.flush();
+    });
+    // The message about a failed save may have come up over the field that is being filled in.
+    afterRenderEffect(() => {
+      const focused = document.activeElement;
+      if (this.autosave.problem() && focused?.closest('.review')) {
+        focused.scrollIntoView({ block: 'nearest' });
+      }
     });
     void this.load();
   }
@@ -228,9 +237,15 @@ export class Finance {
     if (index < 0 || index >= this.steps().length) return;
     this.show(index);
     this.focusNow('#step-title');
+    const [list, title] = ['ol', '#step-title'].map((one) => this.element.querySelector(one)!);
+    // On a small screen the list is above the Step, and leaves little room for it.
+    if (title.getBoundingClientRect().top >= list.getBoundingClientRect().bottom) {
+      title.scrollIntoView({ block: 'start' });
+    }
   }
 
   protected edit(change: Partial<Review>) {
+    this.failure.set('');
     this.review.update((review) => ({ ...review!, ...change }));
     this.autosave.changed();
   }
@@ -392,11 +407,12 @@ export class Finance {
   }
 
   protected async retry() {
+    this.clearMessages();
     const saved = await (this.autosave.problem() === 'gone'
       ? this.autosave.saveAsNew()
       : this.autosave.flush());
     // The button went away with the message.
-    if (saved && !this.destroyRef.destroyed) this.recoverFocus();
+    if (saved) this.recoverFocus();
   }
 
   private clearMessages() {
@@ -421,6 +437,7 @@ export class Finance {
 
   /** Moves the focus to the Step, but only if what had it is gone. */
   private recoverFocus() {
+    if (this.destroyRef.destroyed) return;
     this.changeDetector.detectChanges();
     if (document.activeElement === document.body) this.focusNow(this.step() ? '#step-title' : 'h1');
   }

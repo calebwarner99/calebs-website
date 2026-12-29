@@ -6,18 +6,33 @@ export type Amount = string | null;
 /** As many as the database holds. */
 const MAX_WHOLE_DIGITS = 13;
 
-/** The amount in what someone typed, which may have a dollar sign and commas. Undefined if it is not valid. */
-export function parseAmount(text: string): Amount | undefined {
+/** What someone typed, which may have a dollar sign and commas. Undefined if it is no amount at all. */
+function read(text: string): { amount: Amount; tooLarge: boolean } | undefined {
   const typed = text.trim();
-  if (!typed) return null;
+  if (!typed) return { amount: null, tooLarge: false };
   const match = /^(-?)\$?(\d+|\d{1,3}(?:,\d{3})+)?(?:\.(\d{0,2}))?$/.exec(typed);
   if (!match) return undefined;
   const [, sign, whole = '', fraction = ''] = match;
   if (!whole && !fraction) return undefined;
   const dollars = String(BigInt(whole.replaceAll(',', '')));
-  if (dollars.length > MAX_WHOLE_DIGITS) return undefined;
   const amount = `${dollars}.${fraction.padEnd(2, '0')}`;
-  return sign && inCents(amount) ? `-${amount}` : amount;
+  return {
+    amount: sign && inCents(amount) ? `-${amount}` : amount,
+    tooLarge: dollars.length > MAX_WHOLE_DIGITS,
+  };
+}
+
+/** The amount in what someone typed, or undefined if it can't be used. */
+export function parseAmount(text: string): Amount | undefined {
+  const typed = read(text);
+  return typed?.tooLarge ? undefined : typed?.amount;
+}
+
+/** What to say about an amount that can't be used. */
+export function explainInvalid(text: string): string {
+  return read(text)?.tooLarge
+    ? `That is too large. Use at most ${MAX_WHOLE_DIGITS} digits before the cents.`
+    : 'Enter an amount such as 1234.56 or -20.';
 }
 
 /** Whether typing on could still make it valid, as after the "-" of "-5" or the "1," of "1,000". */

@@ -1,5 +1,13 @@
 import { Component, computed, input, linkedSignal, output, signal } from '@angular/core';
-import { Amount, formatExact, formatRounded, inCents, isUnfinished, parseAmount } from '../amounts';
+import {
+  Amount,
+  explainInvalid,
+  formatExact,
+  formatRounded,
+  inCents,
+  isUnfinished,
+  parseAmount,
+} from '../amounts';
 import { AmountEntry } from '../reviews';
 
 /**
@@ -40,7 +48,7 @@ export class AmountField {
     if (invalid === undefined) return undefined;
     if (this.typed() !== undefined && isUnfinished(invalid)) return undefined;
     const kept = amount === null ? '' : ` Until then, ${formatExact(amount)} is kept.`;
-    return `Enter an amount such as 1234.56 or -20.${kept}`;
+    return `${explainInvalid(invalid)}${kept}`;
   });
 
   protected startEditing(field: HTMLInputElement) {

@@ -240,6 +240,33 @@ test('saves what is typed while another Review opens', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('leaves room on a phone for the Step, also when saving fails', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await openNew(page);
+  const top = async (title: string) =>
+    (await page.getByRole('heading', { name: title, exact: true }).first().boundingBox())!.y;
+  for (const title of ['Net Worth', 'Notes', 'Checklist', 'Buckets', 'Assets']) {
+    await page.evaluate(() => scrollTo(0, 0));
+    await step(page, title).click();
+    expect(await top(title), title).toBeLessThan(100);
+    expect(await top(title), title).toBeGreaterThanOrEqual(0);
+  }
+
+  // Filled in without choosing a Step first, so the list still takes up most of the screen.
+  await page.reload();
+  await expect(page.getByLabel('Investments')).toBeVisible();
+  await page.route(`${REVIEWS}/*`, (route) => route.abort());
+  await page.getByLabel('Investments').fill('5');
+  await expect(button(page, 'Retry')).toBeInViewport({ ratio: 1 });
+  const field = (await page.getByLabel('Investments').boundingBox())!;
+  const message = (await page.getByRole('alert').boundingBox())!;
+  expect(field.y).toBeGreaterThan(0);
+  expect(field.y + field.height).toBeLessThan(message.y);
+  await page.unroute(`${REVIEWS}/*`);
+  await button(page, 'Retry').click();
+  await expect(saved(page)).toBeVisible();
+});
+
 test('fits a phone', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await openNew(page);

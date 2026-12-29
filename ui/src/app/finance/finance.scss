@@ -73,8 +73,13 @@ ol {
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
-    padding: 0.75rem 1rem;
+    gap: 0.5rem 0.75rem;
+    padding: 0.5rem 1rem;
+
+    // Beside the button if possible, to cover little of a phone's screen.
+    p {
+      flex: 1 1 11rem;
+    }
   }
 }
 
@@ -86,7 +91,14 @@ ol {
 .review {
   :is(button, h2),
   ::ng-deep :is(input, textarea) {
-    scroll-margin-block: 1rem 9rem;
+    scroll-margin-block: 1rem 12rem;
+  }
+
+  // Below the list of Steps, this lets even a short Step scroll to the top.
+  @include mixins.touch {
+    > .column:not(nav) {
+      min-height: calc(100vh - 5rem);
+    }
   }
 }
 

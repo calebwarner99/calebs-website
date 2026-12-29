@@ -26,10 +26,14 @@ describe('Finance Review', () => {
   let page: HTMLElement;
   let backend: HttpTestingController;
   let confirm: ReturnType<typeof vi.spyOn>;
+  let scrolledTo: Element[];
 
   beforeEach(() => {
+    scrolledTo = [];
     // jsdom has none.
-    Element.prototype.scrollIntoView = () => {};
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolledTo.push(this);
+    };
     confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     vi.useFakeTimers({ now: new Date(2026, 6, 31, 23, 30), toFake: ['Date'] });
     TestBed.configureTestingModule({
@@ -182,6 +186,16 @@ describe('Finance Review', () => {
       await click('Retry');
       await reply(request('GET'), []);
       expect(heading()).toBe('New Review');
+      expect(document.activeElement).toBe(page.querySelector('h1'));
+    });
+
+    it('moves the focus to the Step when Retry finds a Review', async () => {
+      await visit();
+      await fail(request('GET'));
+      await click('Retry');
+      await reply(request('GET'), [{ id: 1, ...JANUARY }]);
+      await reply(request('GET', '/1'), { id: 1, ...newReview(JANUARY) });
+      expect(document.activeElement).toBe(page.querySelector('#step-title'));
     });
 
     it('goes on to the next Review when one was just deleted', async () => {
@@ -661,6 +675,75 @@ describe('Finance Review', () => {
       expect(status()).toBe('Saved');
     });
 
+    describe('does not take the content from before for saved', () => {
+      const amounts = (put: TestRequest) =>
+        (put.request.body as Review).assets.map(({ amount }) => amount);
+
+      beforeEach(async () => {
+        const review = newReview(JANUARY);
+        review.assets[0].amount = '100.00';
+        await open(review);
+        await enter('balance-0', '200');
+      });
+
+      it('when a save failed, as it may have gone through', async () => {
+        await fail(request('PUT', '/1'), 0);
+        await enter('balance-0', '100');
+        expect(warnsOnClose()).toBe(true);
+        const put = request('PUT', '/1');
+        expect(amounts(put)).toEqual(['100.00', null, null]);
+        await reply(put);
+        expect(alert()).toBeUndefined();
+        expect(status()).toBe('Saved');
+      });
+
+      it('while a save is under way', async () => {
+        const first = request('PUT', '/1');
+        await enter('balance-0', '100');
+        expect(status()).toBe('Saving…');
+        expect(warnsOnClose()).toBe(true);
+        await reply(first);
+        const second = request('PUT', '/1');
+        expect(amounts(second)).toEqual(['100.00', null, null]);
+        await reply(second);
+        expect(status()).toBe('Saved');
+        expect(warnsOnClose()).toBe(false);
+      });
+
+      it('when the Review was deleted somewhere else', async () => {
+        await fail(request('PUT', '/1'), 404);
+        await enter('balance-0', '100');
+        expect(alert()).toContain('no longer exists');
+        expect(warnsOnClose()).toBe(true);
+        await click('Save as new');
+        const post = request('POST');
+        expect(amounts(post)).toEqual(['100.00', null, null]);
+        await reply(post, { id: 9 });
+        expect(status()).toBe('Saved');
+      });
+
+      it('when switching to another Review', async () => {
+        await fail(request('PUT', '/1'), 0);
+        await type('balance-0', '100');
+        await click('New Review');
+        await reply(request('PUT', '/1'));
+        await click('Create Review');
+        await reply(request('GET'), [{ id: 1, ...JANUARY }]);
+        expect(confirm).not.toHaveBeenCalled();
+        await reply(request('POST'), { id: 2 });
+      });
+    });
+
+    it('keeps the field in view when the message about a failure comes up', async () => {
+      await open(newReview(JANUARY));
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      await type('balance-2', '5');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(scrolledTo).toEqual([]);
+      await fail(request('PUT', '/1'));
+      expect(scrolledTo).toEqual([input('balance-2')]);
+    });
+
     it('keeps the entries when it fails, and offers Retry', async () => {
       await open(newReview(JANUARY));
       await enter('balance-0', '5');
@@ -841,6 +924,23 @@ describe('Finance Review', () => {
       const put = request('PUT', '/1');
       expect((put.request.body as Review).assets[0].amount).toBe('5.00');
       await reply(put);
+      await enter('balance-0', '6');
+      expect(page.querySelector('#failure')).toBeNull();
+      await reply(request('PUT', '/1'));
+    });
+
+    it('finds out whether a delete that failed went through', async () => {
+      await open(newReview(JANUARY));
+      await click('Delete');
+      await fail(request('DELETE', '/1'), 0);
+      expect(status()).toBe('Saving…');
+      await leaveField();
+      await fail(request('PUT', '/1'), 404);
+      expect(page.querySelector('.save-status')!.textContent).toContain('no longer exists');
+      await click('Save as new');
+      expect(page.querySelector('#failure')).toBeNull();
+      await reply(request('POST'), { id: 2 });
+      expect(status()).toBe('Saved');
     });
 
     it('needs no request for a Review that was never saved', async () => {

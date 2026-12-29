@@ -1,4 +1,12 @@
-import { formatExact, formatRounded, inCents, isUnfinished, parseAmount, totalOf } from './amounts';
+import {
+  explainInvalid,
+  formatExact,
+  formatRounded,
+  inCents,
+  isUnfinished,
+  parseAmount,
+  totalOf,
+} from './amounts';
 
 describe('amounts', () => {
   it.each([
@@ -35,6 +43,13 @@ describe('amounts', () => {
     '10000000000000',
   ])('should not read %j', (text) => {
     expect(parseAmount(text)).toBeUndefined();
+  });
+
+  it('should say when an amount is too large', () => {
+    for (const text of ['10000000000000', '-$10,000,000,000,000.00']) {
+      expect(explainInvalid(text)).toContain('too large');
+    }
+    expect(explainInvalid('1.005')).toBe('Enter an amount such as 1234.56 or -20.');
   });
 
   it('should tell an amount that is still being typed from a wrong one', () => {

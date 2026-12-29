@@ -251,6 +251,27 @@ class ReviewEndpointTests {
         }
     }
 
+    /** Also without that transaction, which the refusal would end. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void rejectsBucketNamesThatOnlyTheDatabaseFindsEqual() throws Exception {
+        String body = FULL.replace("\"Groceries\"", "\"\\u0130\"").replace("\"Gas\"", "\"i\"");
+        long id = reviews.create(user.id(), ANOTHER_USERS);
+        try {
+            mvc.perform(post(REVIEWS).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(content().string(""));
+            mvc.perform(put(REVIEW, id).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(content().string(""));
+
+            assertThat(reviews.list(user.id())).extracting(ReviewSummary::id).containsExactly(id);
+            assertThat(reviews.find(user.id(), id)).contains(ANOTHER_USERS);
+        } finally {
+            reviews.delete(user.id(), id);
+        }
+    }
+
     /** Also without that transaction, whose end would give back a connection that a query kept. */
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)

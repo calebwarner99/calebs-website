@@ -15,6 +15,7 @@ export class Autosave {
   readonly problem = signal<'failed' | 'gone' | undefined>(undefined);
   readonly saving = signal(false);
 
+  /** What the storage holds for sure. Unknown from before a request until it is known to have worked. */
   private readonly saved = signal<string | undefined>(undefined);
   readonly upToDate = computed(() => contentOf(this.review()) === this.saved());
 
@@ -70,9 +71,11 @@ export class Autosave {
     await this.running;
   }
 
+  /** For when deleting failed. That may have gone through all the same, which saving again finds out. */
   resume() {
     this.paused = false;
-    if (!this.upToDate()) this.changed();
+    this.saved.set(undefined);
+    this.changed();
   }
 
   private cancelTimer() {
@@ -85,10 +88,13 @@ export class Autosave {
       const review = this.review()!;
       const id = this.id();
       this.saving.set(true);
+      // Even a request that fails may have gone through.
+      this.saved.set(undefined);
       try {
         if (id === undefined) this.id.set(await this.storage.create(review));
         else await this.storage.update(id, review);
         this.saved.set(contentOf(review));
+        this.problem.set(undefined);
       } catch (error) {
         this.problem.set(id !== undefined && isNotFound(error) ? 'gone' : 'failed');
         return;
@@ -96,7 +102,5 @@ export class Autosave {
         this.saving.set(false);
       }
     }
-    // What failed to save may also have been changed back.
-    if (this.upToDate()) this.problem.set(undefined);
   }
 }

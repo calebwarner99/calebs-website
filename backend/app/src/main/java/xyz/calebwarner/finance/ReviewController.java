@@ -1,8 +1,10 @@
 package xyz.calebwarner.finance;
 
 import jakarta.validation.Valid;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -64,6 +66,13 @@ class ReviewController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void delete(@PathVariable long id) {
         requireFound(reviews.delete(user.id(), id));
+    }
+
+    /** PostgreSQL finds a few more Bucket names equal than the Review does, such as "İ" and "i". */
+    @ExceptionHandler(DuplicateKeyException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    void rejectSameBucketNames() {
+        // The status says enough.
     }
 
     private static void requireFound(boolean found) {
