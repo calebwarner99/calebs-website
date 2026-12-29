@@ -94,6 +94,7 @@ describe('Vehicle Report', () => {
       ['Services', 'Service description', 'Notes'],
       ['Parts', 'Part name/detail', 'Notes', 'Quantity', 'Unit cost ($)', 'Line total'],
       ['Signature', 'Signature text', 'Signature date'],
+      ['Attachments'],
     ]);
   });
 
@@ -399,6 +400,7 @@ describe('Vehicle Report', () => {
     const valueOf = (input: Element) => (input as HTMLInputElement).value;
     const before = initial();
     for (const input of page.querySelectorAll<HTMLInputElement>('input, textarea')) {
+      if (input.type === 'file') continue;
       input.value = input.type === 'date' ? '2020-01-01' : 'x';
       input.dispatchEvent(new Event('input'));
     }

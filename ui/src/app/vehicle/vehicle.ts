@@ -2,6 +2,8 @@ import { afterNextRender, Component, computed, inject, Injector, signal } from '
 import { applyEach, form, FormField, SchemaPath, validate } from '@angular/forms/signals';
 import { warnBeforeLeaving } from '../leave-warning';
 import { AmountField } from './amount-field/amount-field';
+import { UnreadableAttachments } from './attachment-file';
+import { Attachments } from './attachments/attachments';
 import { DateField } from './date-field/date-field';
 import { GrowingText } from './growing-text/growing-text';
 import { formatCents, isAmount, lineTotal, partsTotals } from './money';
@@ -34,7 +36,7 @@ function mustBeAmount(field: SchemaPath<string>) {
 }
 
 @Component({
-  imports: [AmountField, DateField, FormField, GrowingText],
+  imports: [AmountField, Attachments, DateField, FormField, GrowingText],
   selector: 'app-vehicle',
   styleUrl: './vehicle.scss',
   templateUrl: './vehicle.html',
@@ -54,6 +56,9 @@ export class Vehicle {
     });
     mustBeAmount(entries.taxes.rate);
   });
+
+  protected readonly attachments = signal<readonly File[]>([]);
+  protected readonly rejections = signal<readonly string[]>([]);
 
   protected readonly ownerFields = [
     { key: 'name', label: 'Name', type: 'text', autocomplete: 'name' },
@@ -86,6 +91,11 @@ export class Vehicle {
   protected readonly failed = signal(false);
   /** Whether invalid fields stopped the last attempt to generate. */
   protected readonly blocked = signal(false);
+  private readonly foundUnreadable = signal<readonly File[]>([]);
+  /** Attachments that stopped the last attempt to generate, and are still there. */
+  protected readonly unreadable = computed(() =>
+    this.attachments().filter((file) => this.foundUnreadable().includes(file)),
+  );
 
   constructor() {
     warnBeforeLeaving(() => {
@@ -94,7 +104,7 @@ export class Vehicle {
         JSON.stringify({ ...withoutEmptyRows(entries), taxes: entries.taxes.rate.trim() }),
       );
       // A partly filled date is an entry too, but only the field itself knows of it.
-      return entered !== untouched || this.form().invalid();
+      return entered !== untouched || this.form().invalid() || this.attachments().length > 0;
     });
   }
 
@@ -137,12 +147,15 @@ export class Vehicle {
     if (!confirm('Clear the form? Everything you entered will be lost.')) return;
     this.untouched.set(emptyEntries());
     this.form().reset(this.untouched());
+    this.attachments.set([]);
+    this.rejections.set([]);
     this.failed.set(false);
     this.blocked.set(false);
   }
 
   protected async generate() {
     this.failed.set(false);
+    this.foundUnreadable.set([]);
     const [firstError] = this.form().errorSummary();
     this.blocked.set(!!firstError);
     if (firstError) return firstError.fieldTree().focusBoundControl();
@@ -150,12 +163,16 @@ export class Vehicle {
     const entries = this.entries();
     this.generating.set(true);
     try {
-      const pdf = await this.reportPdf.create(entries);
+      const pdf = await this.reportPdf.create(entries, this.attachments());
       // "Record" matches Reports already on file.
       download(pdf, `${entries.maintenance.date || today()} Maintenance Record.pdf`);
     } catch (error) {
-      console.error(error);
-      this.failed.set(true);
+      if (error instanceof UnreadableAttachments) {
+        this.foundUnreadable.set(error.files);
+      } else {
+        console.error(error);
+        this.failed.set(true);
+      }
     } finally {
       this.generating.set(false);
     }

@@ -178,6 +178,11 @@
     </div>
   </section>
 
+  <section class="block" aria-labelledby="attachments">
+    <h2 class="title is-4" id="attachments">Attachments</h2>
+    <app-attachments [(attachments)]="attachments" [(rejections)]="rejections" />
+  </section>
+
   @if (blocked() && form().invalid()) {
     <p class="notification is-danger" role="alert">
       Correct the fields marked in red, then generate the Report again.
@@ -187,6 +192,20 @@
     <p class="notification is-danger" role="alert">
       Could not generate the Report. Check your connection and try again.
     </p>
+  }
+
+  @if (unreadable().length) {
+    <div class="notification is-danger" role="alert">
+      <p>
+        Could not generate the Report. These Attachments are damaged, or protected by a password or
+        restrictions. Remove them, then try again:
+      </p>
+      @for (file of unreadable(); track file) {
+        <p>
+          <strong>{{ file.name }}</strong>
+        </p>
+      }
+    </div>
   }
 
   <div class="buttons">

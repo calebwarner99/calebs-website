@@ -1,0 +1,434 @@
+import { expect, Page, test } from '@playwright/test';
+import { getDocument, OPS, PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { generate, LETTER } from './report.js';
+import {
+  animatedGif,
+  animatedPng,
+  image,
+  jpgWithOrientation,
+  pdf,
+  pngWithOrientation,
+  QUADRANTS,
+  webpWithOrientation,
+} from './sample-files.js';
+
+const MEGABYTE = 1024 * 1024;
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/vehicle');
+  await expect(page.getByRole('heading', { name: 'Attachments' })).toBeVisible();
+});
+
+/** Picks files. Their type is left out, as their content is what counts. */
+async function attach(page: Page, files: Record<string, Buffer>) {
+  await page
+    .getByLabel('Choose files')
+    .setInputFiles(Object.entries(files).map(([name, buffer]) => ({ name, mimeType: '', buffer })));
+}
+
+const listed = (page: Page) =>
+  page.getByRole('list', { name: 'Attachments' }).getByRole('listitem');
+
+/** Generates the Report with one more Attachment, and gives the pages that came from it. */
+async function attachedPages(page: Page, file: Buffer) {
+  await attach(page, { sample: file });
+  await expect(listed(page)).toHaveCount(1);
+  const { pages, report } = await generate(page);
+  await page.getByRole('button', { name: 'Remove sample' }).click();
+  await expect(listed(page)).toHaveCount(0);
+  return { pages: pages.slice(1), report };
+}
+
+/** Draws the page as a viewer would. Gives the color at a point, in fractions from the top left. */
+async function render(pdf: PDFDocumentProxy, number: number) {
+  const pdfPage = await pdf.getPage(number);
+  const viewport = pdfPage.getViewport({ scale: 1 });
+  // Its type is not declared.
+  const factory = pdf.canvasFactory as {
+    create(
+      width: number,
+      height: number,
+    ): {
+      canvas: HTMLCanvasElement;
+      context: CanvasRenderingContext2D;
+    };
+  };
+  const { canvas, context } = factory.create(viewport.width, viewport.height);
+  await pdfPage.render({ canvas, viewport }).promise;
+  return (x: number, y: number): string => {
+    const at = [Math.floor(x * viewport.width), Math.floor(y * viewport.height)] as const;
+    return colorName([...context.getImageData(...at, 1, 1).data]);
+  };
+}
+
+/** The nearest color of those used here, as JPG changes them a little. */
+function colorName([red, green, blue]: number[]): string {
+  const colors: Record<string, number[]> = {
+    red: [255, 0, 0],
+    green: [0, 128, 0],
+    blue: [0, 0, 255],
+    yellow: [255, 255, 0],
+    white: [255, 255, 255],
+    black: [0, 0, 0],
+  };
+  const distance = (name: string) =>
+    Math.hypot(...[red, green, blue].map((value, i) => value - colors[name][i]));
+  return Object.keys(colors).sort((a, b) => distance(a) - distance(b))[0];
+}
+
+const imagesOn = async (pdfPage: PDFPageProxy) => {
+  const { fnArray, argsArray } = await pdfPage.getOperatorList();
+  return argsArray
+    .filter((_, i) => fnArray[i] === OPS.paintImageXObject)
+    .map(([, width, height]) => ({ width, height }));
+};
+
+test('adds Attachments after the Report, in order', async ({ page }) => {
+  await attach(page, {
+    'first.pdf': pdf([
+      { content: 'BT /F1 12 Tf 50 700 Td (First, page 1) Tj ET' },
+      { content: 'BT /F1 12 Tf 50 700 Td (First, page 2) Tj ET' },
+    ]),
+    'photo.jpg': await image(page, 'jpeg'),
+  });
+  await expect(listed(page)).toHaveCount(2);
+  await attach(page, {
+    'last.pdf': pdf([{ content: 'BT /F1 12 Tf 50 700 Td (Last) Tj ET' }]),
+  });
+  await expect(listed(page)).toContainText(['first.pdf', 'photo.jpg', 'last.pdf']);
+
+  const { pages } = await generate(page);
+
+  expect(pages.map(({ lines }) => lines[0])).toEqual([
+    'Vehicle Maintenance Report',
+    'First, page 1',
+    'First, page 2',
+    '',
+    'Last',
+  ]);
+  for (const { size } of pages) expect(size).toEqual(LETTER);
+});
+
+test('gives each image a page, centered within margins', async ({ page }) => {
+  const [jpg, png, webp] = [
+    await image(page, 'jpeg'),
+    await image(page, 'png'),
+    await image(page, 'webp'),
+  ];
+  for (const file of [jpg, png, webp]) {
+    const { pages, report } = await attachedPages(page, file);
+    expect(pages).toHaveLength(1);
+    expect(pages[0].size).toEqual(LETTER);
+    // Every pixel is kept.
+    expect(await imagesOn(pages[0].pdfPage)).toEqual([{ width: 160, height: 80 }]);
+    // 540 by 270 points, as the margins are 36.
+    const color = await render(report, 2);
+    const [left, right] = [38 / 612, 574 / 612];
+    const [top, bottom] = [263 / 792, 529 / 792];
+    expect([
+      color(left, top),
+      color(right, top),
+      color(left, bottom),
+      color(right, bottom),
+    ]).toEqual(QUADRANTS);
+    expect([color(34 / 612, 0.45), color(578 / 612, 0.45)]).toEqual(['white', 'white']);
+    expect([color(0.4, 259 / 792), color(0.4, 533 / 792)]).toEqual(['white', 'white']);
+  }
+});
+
+test('uses the first frame of an animation', async ({ page }) => {
+  const still = await image(page, 'png', Array(4).fill('red'));
+  const other = await image(page, 'png', Array(4).fill('blue'));
+  for (const file of [animatedGif, animatedPng(still, other)]) {
+    const { pages, report } = await attachedPages(page, file);
+    expect(pages).toHaveLength(1);
+    expect((await render(report, 2))(0.5, 0.5)).toBe('red');
+  }
+});
+
+test('shows images the right way up', async ({ page }) => {
+  test.slow();
+  const [jpg, png, webp] = [
+    await image(page, 'jpeg'),
+    await image(page, 'png'),
+    await image(page, 'webp'),
+  ];
+  const seen = new Set<string>();
+  for (const orientation of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    const turnedJpg = jpgWithOrientation(jpg, orientation, orientation % 2 === 0);
+    // How the browser shows it, which follows the orientation.
+    const shown = await page.evaluate(async (base64) => {
+      const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes]));
+      const { width, height } = bitmap;
+      const context = new OffscreenCanvas(width, height).getContext('2d')!;
+      context.drawImage(bitmap, 0, 0);
+      const colors = [0.25, 0.75].flatMap((y) =>
+        [0.25, 0.75].map((x) => [...context.getImageData(x * width, y * height, 1, 1).data]),
+      );
+      return { portrait: height > width, colors };
+    }, turnedJpg.toString('base64'));
+    const expected = shown.colors.map(colorName);
+    seen.add(expected.join());
+
+    for (const file of [
+      turnedJpg,
+      pngWithOrientation(png, orientation),
+      webpWithOrientation(webp, orientation),
+    ]) {
+      const { report } = await attachedPages(page, file);
+      const color = await render(report, 2);
+      // Within the image, which is 360 by 720 points or 540 by 270.
+      const [x, y] = shown.portrait ? [0.15, 0.2] : [0.2, 0.1];
+      expect([
+        color(0.5 - x, 0.5 - y),
+        color(0.5 + x, 0.5 - y),
+        color(0.5 - x, 0.5 + y),
+        color(0.5 + x, 0.5 + y),
+      ]).toEqual(expected);
+      // Only a tall image reaches this far up.
+      expect(color(0.4, 0.1) === 'white').toBe(!shown.portrait);
+    }
+  }
+  // Or the browser ignored the orientation too.
+  expect(seen.size).toBe(8);
+});
+
+type Edges = [left: number, bottom: number, right: number, top: number];
+
+const box = (name: string, edges: Edges) => `/${name} [${edges.join(' ')}]`;
+
+/** Fills the quarters of an area with red, green, blue and yellow, in reading order. */
+function quadrants([left, bottom, right, top]: Edges): string {
+  const [width, height] = [(right - left) / 2, (top - bottom) / 2];
+  const fill = (color: string, x: number, y: number) =>
+    `${color} rg ${x} ${y} ${width} ${height} re f`;
+  return [
+    fill('1 0 0', left, bottom + height),
+    fill('0 0.5 0', left + width, bottom + height),
+    fill('0 0 1', left, bottom),
+    fill('1 1 0', left + width, bottom),
+  ].join('\n');
+}
+
+test('scales only PDF pages that are too large, by how they are displayed', async ({ page }) => {
+  const media = (...edges: Edges) => box('MediaBox', edges);
+  const crop = (...edges: Edges) => box('CropBox', edges);
+  const landscapeLetter = [612, 612 * (612 / 792)] as const;
+  type Case = [attributes: string, visible: Edges, width: number, height: number];
+  const own: Case[] = [
+    // These fit, so they stay as they are.
+    [media(0, 0, 612, 792), [0, 0, 612, 792], 612, 792],
+    [media(0, 0, 200, 300), [0, 0, 200, 300], 200, 300],
+    [media(-100, 50, 512, 842), [-100, 50, 512, 842], 612, 792],
+    [`${media(0, 0, 792, 612)} /Rotate 90`, [0, 0, 792, 612], 612, 792],
+    [`${media(0, 0, 792, 612)} /Rotate -90`, [0, 0, 792, 612], 612, 792],
+    [media(0, 0, 2000, 2000) + crop(500, 500, 900, 1200), [500, 500, 900, 1200], 400, 700],
+    [`${media(0, 0, 306, 396)} /UserUnit 2`, [0, 0, 306, 396], 612, 792],
+    // Too wide or too tall.
+    [media(0, 0, 792, 612), [0, 0, 792, 612], ...landscapeLetter],
+    [media(0, 0, 1224, 1584), [0, 0, 1224, 1584], 612, 792],
+    [media(0, 0, 300, 1584), [0, 0, 300, 1584], 150, 792],
+    [media(1224, 1584, 0, 0), [0, 0, 1224, 1584], 612, 792],
+    [media(1000, -500, 2224, 1084), [1000, -500, 2224, 1084], 612, 792],
+    [`${media(0, 0, 612, 792)} /Rotate 90`, [0, 0, 612, 792], ...landscapeLetter],
+    [`${media(0, 0, 612, 792)} /Rotate 270`, [0, 0, 612, 792], ...landscapeLetter],
+    [`${media(0, 0, 1224, 1584)} /Rotate 180`, [0, 0, 1224, 1584], 612, 792],
+    [media(0, 0, 2000, 2000) + crop(100, 100, 1324, 1684), [100, 100, 1324, 1684], 612, 792],
+    // Outside the media box a crop box does not show.
+    [media(0, 0, 1224, 1584) + crop(-500, -500, 3000, 3000), [0, 0, 1224, 1584], 612, 792],
+    [`${media(0, 0, 612, 792)} /UserUnit 2`, [0, 0, 612, 792], 612, 792],
+  ];
+  // 800 by 400 shows, on its side.
+  const inherited = `${media(0, 0, 1000, 1000)} ${crop(100, 100, 900, 500)} /Rotate 90`;
+  const inheriting: Case[] = [
+    ['', [100, 100, 900, 500], 396, 792],
+    ['/Rotate 0', [100, 100, 900, 500], 612, 306],
+  ];
+  for (const [cases, options] of [
+    [own, {}],
+    [inheriting, { inherited }],
+  ] as const) {
+    const file = pdf(
+      cases.map(([attributes, visible]) => ({ attributes, content: quadrants(visible) })),
+      options,
+    );
+    const { pages, report } = await attachedPages(page, file);
+    const original = await getDocument({ data: new Uint8Array(file) }).promise;
+
+    expect(pages).toHaveLength(cases.length);
+    for (const [i, [attributes, , width, height]] of cases.entries()) {
+      expect(pages[i].size.width, attributes).toBeCloseTo(width, 1);
+      expect(pages[i].size.height, attributes).toBeCloseTo(height, 1);
+      const [before, after] = [await render(original, i + 1), await render(report, i + 2)];
+      for (const [x, y] of [
+        [0.02, 0.02],
+        [0.98, 0.02],
+        [0.02, 0.98],
+        [0.98, 0.98],
+        [0.48, 0.48],
+        [0.52, 0.52],
+      ]) {
+        expect(after(x, y), attributes).toBe(before(x, y));
+        expect(after(x, y), attributes).not.toBe('white');
+      }
+    }
+  }
+});
+
+test('keeps the detail of scaled PDF pages', async ({ page }) => {
+  const { pages, report } = await attachedPages(
+    page,
+    pdf(
+      [
+        { content: 'BT /F1 24 Tf 100 1000 Td (Still text) Tj ET' },
+        // Shaded from red on the left to blue on the right.
+        {
+          attributes: '/Resources << /Pattern << /P1 10 0 R >> >>',
+          content: '/Pattern cs /P1 scn 0 0 1224 1584 re f',
+        },
+        // Without any content.
+        { attributes: '/Contents null' },
+      ],
+      {
+        inherited: '/MediaBox [0 0 1224 1584]',
+        objects: [
+          '<< /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceRGB ' +
+            '/Coords [0 0 1224 0] /Function << /FunctionType 2 /Domain [0 1] ' +
+            '/C0 [1 0 0] /C1 [0 0 1] /N 1 >> >> >>',
+        ],
+      },
+    ),
+  );
+
+  expect(pages.map(({ size }) => size)).toEqual([LETTER, LETTER, LETTER]);
+  expect(pages[0].lines).toContain('Still text');
+  const [text] = (await pages[0].pdfPage.getTextContent()).items;
+  // The size and position are halved.
+  expect('transform' in text && text.transform).toEqual([12, 0, 0, 12, 50, 500]);
+  for (const { pdfPage } of pages) expect(await imagesOn(pdfPage)).toEqual([]);
+  const color = await render(report, 3);
+  expect([color(0.02, 0.5), color(0.98, 0.5)]).toEqual(['red', 'blue']);
+});
+
+test('keeps links on PDF pages, in place', async ({ page }) => {
+  const link = (action: string) =>
+    `<< /Type /Annot /Subtype /Link /Rect [100 200 300 400] /Border [0 0 0] ${action} >>`;
+  const { pages, report } = await attachedPages(
+    page,
+    pdf([{ attributes: '/Annots [10 0 R 11 0 R]' }, {}], {
+      inherited: '/MediaBox [0 0 1224 1584]',
+      objects: [link('/A << /S /URI /URI (https://example.com/) >>'), link('/Dest [102 0 R /Fit]')],
+    }),
+  );
+
+  const links = await pages[0].pdfPage.getAnnotations();
+  expect(links).toMatchObject([
+    { url: 'https://example.com/', rect: [50, 100, 150, 200] },
+    { dest: [{}, { name: 'Fit' }], rect: [50, 100, 150, 200] },
+  ]);
+  // The Report's own page comes first.
+  expect(await report.getPageIndex(links[1].dest[0])).toBe(2);
+});
+
+test('names the Attachments that can not be read, and downloads once they are removed', async ({
+  page,
+}) => {
+  test.slow();
+  let downloads = 0;
+  page.on('download', () => downloads++);
+  const good = pdf([{ content: 'BT /F1 12 Tf 50 700 Td (Good) Tj ET' }]);
+  const [jpg, png] = [await image(page, 'jpeg'), await image(page, 'png')];
+  const locked = pdf([{}], { password: 'secret' });
+  // Or it would only test a broken file.
+  await expect(getDocument({ data: new Uint8Array(locked) }).promise).rejects.toThrow(
+    'No password given',
+  );
+  const restricted = pdf([{}], { password: '' });
+  expect((await getDocument({ data: new Uint8Array(restricted) }).promise).numPages).toBe(1);
+
+  const bad = {
+    'locked.pdf': locked,
+    'restricted.pdf': restricted,
+    'only the header.pdf': Buffer.from('%PDF-1.7\n'),
+    'cut off.pdf': good.subarray(0, good.indexOf('xref')),
+    'no pages.pdf': pdf([]),
+    'missing page.pdf': Buffer.from(
+      good.toString('latin1').replace('100 0 obj', '900 0 obj'),
+      'latin1',
+    ),
+    'missing text.pdf': Buffer.from(
+      good.toString('latin1').replace('101 0 obj', '901 0 obj'),
+      'latin1',
+    ),
+    'only the start.jpg': jpg.subarray(0, 20),
+    'half.jpg': jpg.subarray(0, jpg.length / 2),
+    'half.png': png.subarray(0, png.length / 2),
+    'only the start.webp': (await image(page, 'webp')).subarray(0, 40),
+    'only the start.gif': animatedGif.subarray(0, 20),
+  };
+  await attach(page, { 'good.pdf': good, ...bad });
+  await expect(listed(page)).toHaveCount(1 + Object.keys(bad).length);
+  await page.getByRole('button', { name: 'Generate Report' }).click();
+
+  const error = page.getByRole('alert');
+  await expect(error).toContainText('Could not generate the Report');
+  await expect(error.locator('strong')).toHaveText(Object.keys(bad));
+  await expect(page.getByText('Check your connection')).toBeHidden();
+
+  for (const name of Object.keys(bad)) {
+    expect(downloads).toBe(0);
+    await page.getByRole('button', { name: `Remove ${name}` }).click();
+  }
+  await expect(error).toBeHidden();
+  const { pages } = await generate(page);
+  expect(pages).toHaveLength(2);
+  expect(pages[1].lines).toContain('Good');
+});
+
+test('takes dropped files, and never opens one in place of the page', async ({ page }) => {
+  const drag = async (selector: string) =>
+    page.evaluate((selector) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(['%PDF-1.7'], 'dropped.pdf'));
+      const prevented = ['dragover', 'drop'].map((type) => {
+        const event = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer });
+        document.querySelector(selector)!.dispatchEvent(event);
+        return event.defaultPrevented;
+      });
+      return prevented;
+    }, selector);
+
+  expect(await drag('h1')).toEqual([true, true]);
+  expect(await drag('.drop-area')).toEqual([true, true]);
+  await expect(listed(page)).toHaveText([/dropped\.pdf/]);
+});
+
+test('takes files of up to 10 MB', async ({ page }) => {
+  const padded = (spaces: number) => pdf([{ content: ' '.repeat(spaces) }]);
+  const almost = 10 * MEGABYTE - 2000;
+  const largest = padded(almost + 10 * MEGABYTE - padded(almost).length);
+  expect(largest).toHaveLength(10 * MEGABYTE);
+  await attach(page, { 'largest.pdf': largest });
+  await attach(page, { 'too large.pdf': Buffer.concat([largest, Buffer.from('\n')]) });
+  await expect(page.getByRole('alert')).toHaveText(
+    '“too large.pdf” was not added: it is over 10 MB.',
+  );
+  expect((await generate(page)).pages).toHaveLength(2);
+});
+
+test('works from the keyboard', async ({ page }) => {
+  await attach(page, { 'one.pdf': pdf([{}]), 'two.pdf': pdf([{}]) });
+  const picker = page.getByLabel('Choose files');
+  await picker.focus();
+  const choosing = page.waitForEvent('filechooser');
+  await page.keyboard.press('Enter');
+  await choosing;
+
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Remove one.pdf' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Remove two.pdf' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(picker).toBeFocused();
+});
