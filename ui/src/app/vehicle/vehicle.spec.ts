@@ -372,6 +372,26 @@ describe('Vehicle Report', () => {
     expect(downloads).toEqual(['2026-01-31 Maintenance Record.pdf']);
   });
 
+  it('keeps focus on the button while generating, and generates once', async () => {
+    let finish!: (pdf: Blob) => void;
+    createPdf.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    await open();
+    const button = [...page.querySelectorAll('button')].find(
+      (b) => b.textContent!.trim() === 'Generate Report',
+    )!;
+    button.focus();
+    await click('Generate Report');
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(button);
+    await click('Generate Report');
+    expect(createPdf).toHaveBeenCalledOnce();
+
+    finish(new Blob(['a PDF']));
+    await settle();
+    expect(button.getAttribute('aria-disabled')).toBe('false');
+    expect(downloads).toHaveLength(1);
+  });
+
   it('names the Report after today without a maintenance date', async () => {
     vi.useFakeTimers({ now: new Date(2026, 0, 31, 23, 30), toFake: ['Date'] });
     await open();

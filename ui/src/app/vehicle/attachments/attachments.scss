@@ -12,6 +12,11 @@
   border-color: cv.getVar('link');
 }
 
+// Or it would cut off the outline below.
+.file-label {
+  overflow: visible;
+}
+
 // The input itself is invisible.
 .file-input:focus-visible + .file-cta {
   outline: 2px solid cv.getVar('link');

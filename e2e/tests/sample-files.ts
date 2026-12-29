@@ -16,6 +16,8 @@ interface PdfPage {
 interface PdfOptions {
   /** Attributes that pages inherit. */
   inherited?: string;
+  /** More of the catalog, such as `/AcroForm 10 0 R`. */
+  catalog?: string;
   /** More objects, numbered from 10. */
   objects?: string[];
   /** Encrypts the PDF. Opening it needs no password if this is empty. */
@@ -24,11 +26,11 @@ interface PdfOptions {
 
 /** Object numbers: pages are 100, 102 and so on, each followed by its content. */
 export function pdf(pages: PdfPage[], options: PdfOptions = {}): Buffer {
-  const { inherited = '/MediaBox [0 0 612 792]', objects = [], password } = options;
+  const { inherited = '/MediaBox [0 0 612 792]', catalog = '', objects = [], password } = options;
   const encryption = password === undefined ? undefined : encrypt(password);
   const kids = pages.map((_, i) => `${100 + 2 * i} 0 R`).join(' ');
   const all: [number: number, body: Buffer][] = [
-    [1, latin1('<< /Type /Catalog /Pages 2 0 R >>')],
+    [1, latin1(`<< /Type /Catalog /Pages 2 0 R ${catalog} >>`)],
     [
       2,
       latin1(

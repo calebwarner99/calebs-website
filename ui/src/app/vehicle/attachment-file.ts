@@ -45,4 +45,7 @@ export async function rejection(
 }
 
 /** Such as `1.5 MB`. */
-export const formatSize = (bytes: number) => `${Math.max(bytes / MEGABYTE, 0.1).toFixed(1)} MB`;
+export function formatSize(bytes: number): string {
+  if (bytes >= MEGABYTE) return `${(bytes / MEGABYTE).toFixed(1)} MB`;
+  return bytes >= 1024 ? `${Math.floor(bytes / 1024)} KB` : 'less than 1 KB';
+}

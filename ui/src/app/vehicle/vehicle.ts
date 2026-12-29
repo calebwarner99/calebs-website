@@ -154,6 +154,8 @@ export class Vehicle {
   }
 
   protected async generate() {
+    // The button is not disabled meanwhile, as that would lose its focus.
+    if (this.generating()) return;
     this.failed.set(false);
     this.foundUnreadable.set([]);
     const [firstError] = this.form().errorSummary();
@@ -166,6 +168,7 @@ export class Vehicle {
       const pdf = await this.reportPdf.create(entries, this.attachments());
       // "Record" matches Reports already on file.
       download(pdf, `${entries.maintenance.date || today()} Maintenance Record.pdf`);
+      this.rejections.set([]);
     } catch (error) {
       if (error instanceof UnreadableAttachments) {
         this.foundUnreadable.set(error.files);

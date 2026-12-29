@@ -199,8 +199,26 @@ describe('Attachments', () => {
     expect(alerts()).toEqual(['“4.pdf” was not added: Attachments would be over 30 MB in total.']);
 
     await click('Remove 2.pdf');
+    expect(alerts()).toEqual([]);
     await pick(file('4.pdf'));
     expect(names()).toEqual(['1.pdf', '3.pdf', '4.pdf']);
+  });
+
+  it.each([
+    [66, 'less than 1 KB'],
+    [1024, '1 KB'],
+    [MEGABYTE - 1, '1023 KB'],
+    [MEGABYTE, '1.0 MB'],
+  ])('shows a size of %i bytes as %s', async (size, text) => {
+    await pick(file('a.pdf', STARTS.pdf, size));
+    expect(page.querySelector('app-attachments li')!.textContent).toContain(`a.pdf (${text})`);
+  });
+
+  it('forgets rejected files once the Report is generated', async () => {
+    await pick(file('empty.pdf', ''));
+    expect(alerts()).toHaveLength(1);
+    await click('Generate Report');
+    expect(alerts()).toEqual([]);
   });
 
   it('names the unreadable ones until they are removed, and downloads nothing', async () => {

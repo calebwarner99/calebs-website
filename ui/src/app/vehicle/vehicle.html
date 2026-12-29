@@ -197,8 +197,8 @@
   @if (unreadable().length) {
     <div class="notification is-danger" role="alert">
       <p>
-        Could not generate the Report. These Attachments are damaged, or protected by a password or
-        restrictions. Remove them, then try again:
+        Could not generate the Report. These Attachments are damaged, are protected by a password or
+        restrictions, or hold a form that can't be shown. Remove them, then try again:
       </p>
       @for (file of unreadable(); track file) {
         <p>
@@ -213,7 +213,7 @@
       type="button"
       class="button is-primary"
       [class.is-loading]="generating()"
-      [disabled]="generating()"
+      [attr.aria-disabled]="generating()"
       (click)="generate()"
     >
       Generate Report

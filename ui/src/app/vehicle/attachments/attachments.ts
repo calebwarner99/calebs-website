@@ -88,6 +88,8 @@ export class Attachments {
   }
 
   protected remove(index: number) {
+    // There can be room for a rejected file now.
+    this.rejections.set([]);
     this.attachments.update((attachments) => attachments.filter((_, i) => i !== index));
     // The focused button is gone: the next one takes over, or the file picker after the last one.
     const write = () => {

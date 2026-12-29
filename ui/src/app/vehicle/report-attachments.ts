@@ -2,11 +2,16 @@ import {
   concatTransformationMatrix,
   drawObject,
   PDFArray,
+  PDFBool,
+  PDFDict,
   PDFDocument,
   PDFHeader,
   PDFImage,
+  PDFInvalidObject,
   PDFName,
+  PDFNull,
   PDFNumber,
+  PDFObject,
   PDFObjectCopier,
   PDFPage,
   PDFPageLeaf,
@@ -169,16 +174,43 @@ async function fitPage(report: PDFDocument, page: PDFPage) {
   node.delete(userUnit);
 }
 
+/** Where the text last starts, or -1. */
+function lastIndexOf(bytes: Uint8Array, text: string): number {
+  const codes = [...text].map((character) => character.charCodeAt(0));
+  let start = bytes.length - codes.length;
+  while (start >= 0 && !codes.every((code, i) => bytes[start + i] === code)) start--;
+  return Math.max(start, -1);
+}
+
 /** A whole PDF ends with where to find its objects. The PDF library reads a cut off one regardless. */
 function isCutOff(file: ArrayBuffer): boolean {
   const bytes = new Uint8Array(file);
-  const lastIndexOf = (text: string) => {
-    const codes = [...text].map((character) => character.charCodeAt(0));
-    let start = bytes.length - codes.length;
-    while (start >= 0 && !codes.every((code, i) => bytes[start + i] === code)) start--;
-    return start;
-  };
-  return lastIndexOf('startxref') < lastIndexOf('endobj');
+  return lastIndexOf(bytes, 'startxref') < lastIndexOf(bytes, 'endobj');
+}
+
+/** Whether objects were lost because the stream holding them can't be read. */
+function hasLostObjects(pdf: PDFDocument): boolean {
+  return pdf.context.enumerateIndirectObjects().some(([, object]) => {
+    if (!(object instanceof PDFInvalidObject)) return false;
+    const bytes = new Uint8Array(object.sizeInBytes());
+    object.copyBytesInto(bytes, 0);
+    return ['/ObjStm', '/XRef'].some((type) => lastIndexOf(bytes, type) >= 0);
+  });
+}
+
+/** A page's content can be in several parts. Viewers skip a missing one, unless it is all there is. */
+function skipMissingContent(page: PDFPageLeaf) {
+  if (!page.has(PDFName.Contents)) return;
+  const contents = page.Contents();
+  if (!contents) throw new Error("A page's content is missing");
+  if (!(contents instanceof PDFArray)) return;
+  const parts = contents.asArray();
+  const present = parts.filter((part) => {
+    const content = page.context.lookup(part);
+    return content && content !== PDFNull;
+  });
+  if (parts.length && !present.length) throw new Error("A page's content is missing");
+  page.set(PDFName.Contents, page.context.obj(present));
 }
 
 /** The pages in order. The PDF library's own list leaves out the ones it can't read. */
@@ -187,17 +219,61 @@ function pagesOf(pdf: PDFDocument): PDFRef[] {
   pdf.catalog.Pages().traverse((node, ref) => {
     if (node instanceof PDFPageTree) return;
     if (!(node instanceof PDFPageLeaf)) throw new Error('A page is missing');
-    if (node.has(PDFName.Contents) && !node.Contents()) throw new Error("A page's text is missing");
+    skipMissingContent(node);
     pages.push(ref);
   });
   if (!pages.length) throw new Error('There are no pages');
   return pages;
 }
 
+/** Draws form entries that the PDF leaves to viewers to draw, as the form itself is not copied. */
+async function drawFormEntries(pdf: PDFDocument) {
+  const form = pdf.catalog.lookupMaybe(PDFName.of('AcroForm'), PDFDict);
+  if (form?.lookup(PDFName.of('NeedAppearances')) !== PDFBool.True) return;
+  pdf.getForm().updateFieldAppearances();
+  await pdf.flush();
+}
+
+/** Adds the PDF's layers to the Report's, so that the ones switched off stay hidden. */
+function copyLayers(report: PDFDocument, pdf: PDFDocument, copier: PDFObjectCopier) {
+  const properties = PDFName.of('OCProperties');
+  const original = pdf.catalog.lookupMaybe(properties, PDFDict);
+  if (!original) return;
+  const { context, catalog } = report;
+  if (!catalog.has(properties)) catalog.set(properties, context.obj({ OCGs: [], D: {} }));
+  const all = catalog.lookup(properties, PDFDict);
+  const settings = all.lookup(PDFName.of('D'), PDFDict);
+
+  const copy = copier.copy(original);
+  const copiedSettings = copy.lookupMaybe(PDFName.of('D'), PDFDict);
+  const itemsOf = (dict: PDFDict | undefined, key: string) =>
+    dict?.lookupMaybe(PDFName.of(key), PDFArray)?.asArray() ?? [];
+  const add = (dict: PDFDict, key: string, items: PDFObject[]) => {
+    if (items.length) dict.set(PDFName.of(key), context.obj([...itemsOf(dict, key), ...items]));
+  };
+
+  const layers = itemsOf(copy, 'OCGs');
+  add(all, 'OCGs', layers);
+  // Layers are on in the Report unless listed, but a PDF can have it the other way around.
+  const offByDefault = copiedSettings?.lookup(PDFName.of('BaseState')) === PDFName.of('OFF');
+  const on = new Set(itemsOf(copiedSettings, 'ON'));
+  add(
+    settings,
+    'OFF',
+    offByDefault ? layers.filter((layer) => !on.has(layer)) : itemsOf(copiedSettings, 'OFF'),
+  );
+  for (const key of ['Order', 'RBGroups', 'AS', 'Locked']) {
+    add(settings, key, itemsOf(copiedSettings, key));
+  }
+}
+
 async function appendPdf(report: PDFDocument, file: ArrayBuffer) {
   if (isCutOff(file)) throw new Error('The end of the PDF is missing');
   // Fails for an encrypted PDF.
-  const pdf = await PDFDocument.load(file, { throwOnInvalidObject: true, updateMetadata: false });
+  const pdf = await PDFDocument.load(file, { updateMetadata: false });
+  if (hasLostObjects(pdf)) throw new Error('Part of the PDF is damaged');
+  await drawFormEntries(pdf);
+  const lastObject = report.context.largestObjectNumber;
   // Copying by reference, unlike the PDF library's `copyPages`, keeps links between the pages.
   const copier = PDFObjectCopier.for(pdf.context, report.context);
   for (const original of pagesOf(pdf)) {
@@ -206,6 +282,15 @@ async function appendPdf(report: PDFDocument, file: ArrayBuffer) {
     await fitPage(report, page);
     report.addPage(page);
   }
+  copyLayers(report, pdf, copier);
+  // Only what the pages use was copied, so damage elsewhere does no harm.
+  const damaged = report.context
+    .enumerateIndirectObjects()
+    .some(
+      ([{ objectNumber }, object]) =>
+        objectNumber > lastObject && object instanceof PDFInvalidObject,
+    );
+  if (damaged) throw new Error('Something a page uses is damaged');
 }
 
 /** Adds the Attachments after the Report's own pages, in order. Fails with all the unreadable ones. */

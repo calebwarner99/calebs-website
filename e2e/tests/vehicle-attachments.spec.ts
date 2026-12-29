@@ -331,6 +331,105 @@ test('keeps links on PDF pages, in place', async ({ page }) => {
   expect(await report.getPageIndex(links[1].dest[0])).toBe(2);
 });
 
+test('keeps hidden layers of PDFs hidden', async ({ page }) => {
+  const halves =
+    '/OC /Left BDC 1 0 0 rg 0 0 306 792 re f EMC /OC /Right BDC 0 0 1 rg 306 0 306 792 re f EMC';
+  const layered = (settings: string, mediaBox = '[0 0 612 792]') =>
+    pdf([{ content: halves }], {
+      inherited:
+        `/MediaBox ${mediaBox} /Resources ` + '<< /Properties << /Left 10 0 R /Right 11 0 R >> >>',
+      catalog: `/OCProperties << /OCGs [10 0 R 11 0 R] /D << ${settings} >> >>`,
+      objects: ['<< /Type /OCG /Name (Left) >>', '<< /Type /OCG /Name (Right) >>'],
+    });
+  await attach(page, {
+    'left off.pdf': layered('/OFF [10 0 R] /Order [10 0 R 11 0 R]'),
+    'only left on.pdf': layered('/BaseState /OFF /ON [10 0 R]'),
+    'no layers.pdf': pdf([{ content: '0 0 1 rg 0 0 612 792 re f' }]),
+    // Scaled down.
+    'right off.pdf': layered('/OFF [11 0 R]', '[0 0 612 1584]'),
+    'all on.pdf': layered(''),
+  });
+  await expect(listed(page)).toHaveCount(5);
+
+  const { report } = await generate(page);
+
+  const colors = [];
+  for (let number = 2; number <= 6; number++) {
+    const color = await render(report, number);
+    // The scaled page is half as wide, and its lower half is filled.
+    colors.push([color(0.25, 0.75), color(0.75, 0.75)]);
+  }
+  expect(colors).toEqual([
+    ['white', 'blue'],
+    ['red', 'white'],
+    ['blue', 'blue'],
+    ['red', 'white'],
+    ['red', 'blue'],
+  ]);
+});
+
+test('draws form entries that the PDF leaves to the viewer', async ({ page }) => {
+  const form = (value: string) =>
+    pdf([{ attributes: '/Annots [10 0 R 11 0 R]' }], {
+      catalog:
+        '/AcroForm << /NeedAppearances true /Fields [10 0 R 11 0 R] /DA (/F1 0 Tf 0 g) ' +
+        '/DR << /Font << /F1 3 0 R >> >> >>',
+      objects: [
+        `<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V ${value} /F 4 /P 100 0 R ` +
+          '/Rect [100 600 400 640] >>',
+        '<< /Type /Annot /Subtype /Widget /FT /Tx /T (blank) /F 4 /Rect [100 500 400 540] >>',
+      ],
+    });
+  const { pages } = await attachedPages(page, form('(Filled in)'));
+  const { fnArray, argsArray } = await pages[0].pdfPage.getOperatorList();
+  const drawn = argsArray
+    .filter((_, i) => fnArray[i] === OPS.showText)
+    .map(([glyphs]) => glyphs.map((glyph: { unicode?: string }) => glyph.unicode ?? '').join(''));
+  expect(drawn.join('')).toContain('Filled in');
+
+  // Letters that the PDF library's font does not have.
+  await attach(page, { 'other letters.pdf': form('<FEFF0416>') });
+  await page.getByRole('button', { name: 'Generate Report' }).click();
+  await expect(page.getByRole('alert').locator('strong')).toHaveText(['other letters.pdf']);
+});
+
+test('accepts damage that no page needs', async ({ page }) => {
+  for (const mediaBox of ['[0 0 612 792]', '[0 0 1224 1584]']) {
+    const { pages } = await attachedPages(
+      page,
+      pdf(
+        [
+          {
+            content: 'BT /F1 12 Tf 50 700 Td (Good) Tj ET',
+            attributes: '/Contents [101 0 R 99 0 R]',
+          },
+        ],
+        {
+          inherited: `/MediaBox ${mediaBox}`,
+          objects: ['<< /Broken'],
+        },
+      ),
+    );
+    expect(pages).toHaveLength(1);
+    expect(pages[0].size).toEqual(LETTER);
+    expect(pages[0].lines).toContain('Good');
+  }
+});
+
+test('shows keyboard focus on the file picker', async ({ page }) => {
+  const picker = page.getByLabel('Choose files');
+  await page.getByLabel('Signature date', { exact: true }).focus();
+  for (let i = 0; i < 6; i++) {
+    if (await picker.evaluate((input) => input === document.activeElement)) break;
+    await page.keyboard.press('Tab');
+  }
+  await expect(picker).toBeFocused();
+  const button = page.locator('.file-cta');
+  await expect(button).toHaveCSS('outline-style', 'solid');
+  // Or it would cut off the outline.
+  await expect(page.locator('.file-label')).toHaveCSS('overflow', 'visible');
+});
+
 test('names the Attachments that can not be read, and downloads once they are removed', async ({
   page,
 }) => {
@@ -361,14 +460,21 @@ test('names the Attachments that can not be read, and downloads once they are re
       good.toString('latin1').replace('101 0 obj', '901 0 obj'),
       'latin1',
     ),
+    'damaged resources.pdf': pdf([{ attributes: '/Resources 10 0 R' }], {
+      objects: ['<< /Broken'],
+    }),
+    'lost objects.pdf': pdf([{}], {
+      objects: ['<< /Type /ObjStm /N 1 /First 4 /Length 3 >>\nstream\nabc\nendstream'],
+    }),
+    'missing parts.pdf': pdf([{ attributes: '/Contents [98 0 R 99 0 R]' }]),
     'only the start.jpg': jpg.subarray(0, 20),
     'half.jpg': jpg.subarray(0, jpg.length / 2),
     'half.png': png.subarray(0, png.length / 2),
     'only the start.webp': (await image(page, 'webp')).subarray(0, 40),
     'only the start.gif': animatedGif.subarray(0, 20),
   };
-  await attach(page, { 'good.pdf': good, ...bad });
-  await expect(listed(page)).toHaveCount(1 + Object.keys(bad).length);
+  await attach(page, { 'good.pdf': good, ...bad, 'also good.pdf': good });
+  await expect(listed(page)).toHaveCount(2 + Object.keys(bad).length);
   await page.getByRole('button', { name: 'Generate Report' }).click();
 
   const error = page.getByRole('alert');
@@ -382,8 +488,9 @@ test('names the Attachments that can not be read, and downloads once they are re
   }
   await expect(error).toBeHidden();
   const { pages } = await generate(page);
-  expect(pages).toHaveLength(2);
+  expect(pages).toHaveLength(3);
   expect(pages[1].lines).toContain('Good');
+  expect(pages[2].lines).toContain('Good');
 });
 
 test('takes dropped files, and never opens one in place of the page', async ({ page }) => {
