@@ -1,0 +1,114 @@
+<h1 class="title">{{ title() }}</h1>
+
+<app-entry-field
+  class="block"
+  label="Workout name"
+  fieldId="workout-name"
+  [field]="form.name"
+  [showErrors]="showErrors()"
+/>
+
+<section class="block" aria-labelledby="exercises">
+  <h2 class="title is-4" id="exercises">Exercises</h2>
+  @for (exercise of form.exercises; track $index; let i = $index) {
+    <div class="box" role="group" [attr.aria-label]="'Exercise ' + (i + 1)">
+      <div class="columns">
+        <div class="column">
+          <app-entry-field
+            label="Exercise name"
+            [fieldId]="'exercise-name-' + i"
+            [field]="exercise.name"
+            [showErrors]="showErrors()"
+          />
+        </div>
+        <div class="column is-4">
+          <app-entry-field
+            label="Duration (seconds)"
+            inputMode="numeric"
+            [fieldId]="'exercise-seconds-' + i"
+            [field]="exercise.seconds"
+            [showErrors]="showErrors()"
+          />
+        </div>
+      </div>
+      <div class="buttons">
+        <button
+          type="button"
+          class="button move-up"
+          [attr.aria-disabled]="saving() || i === 0"
+          (click)="move(i, -1)"
+        >
+          Move up
+        </button>
+        <button
+          type="button"
+          class="button move-down"
+          [attr.aria-disabled]="saving() || i === lastIndex()"
+          (click)="move(i, 1)"
+        >
+          Move down
+        </button>
+        <button
+          type="button"
+          class="button duplicate"
+          [attr.aria-disabled]="saving()"
+          (click)="duplicate(i)"
+        >
+          Duplicate
+        </button>
+        <button
+          type="button"
+          class="button remove"
+          [attr.aria-disabled]="saving()"
+          (click)="remove(i)"
+        >
+          Remove
+        </button>
+      </div>
+    </div>
+  }
+  <button
+    type="button"
+    class="button add"
+    [attr.aria-disabled]="saving()"
+    [attr.aria-describedby]="showErrors() && noExercises() ? 'exercises-error' : null"
+    (click)="add()"
+  >
+    Add Exercise
+  </button>
+  @if (showErrors() && noExercises()) {
+    <p class="help is-danger" id="exercises-error">Add at least one Exercise.</p>
+  }
+</section>
+
+<p class="block">
+  <strong>Total time: {{ totalTime() }}</strong>
+</p>
+
+@if (showErrors() && form().invalid()) {
+  <p class="notification is-danger" role="alert">Correct what is marked in red, then save again.</p>
+}
+@if (failure()) {
+  <div class="notification is-danger" role="alert">
+    <p class="block">{{ failure() }}</p>
+    <button type="button" class="button" (click)="retry(saveButton)">
+      {{ deleted() ? 'Save as new' : 'Retry' }}
+    </button>
+  </div>
+}
+
+<div class="buttons">
+  <button
+    #saveButton
+    type="button"
+    class="button is-primary"
+    [class.is-loading]="saving()"
+    [attr.aria-disabled]="saving()"
+    (click)="save()"
+  >
+    Save
+  </button>
+  <button type="button" class="button" [attr.aria-disabled]="saving()" (click)="cancel()">
+    Cancel
+  </button>
+</div>

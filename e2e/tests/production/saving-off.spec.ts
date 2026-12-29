@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 const BUILD = '../ui/dist/ui/browser';
 const SITE = 'http://site.invalid';
+const HEALTH = 'GET /actuator/health';
 
 /** Each applet that can save private data, with the control for it, which must not show. */
 const APPLETS = [
@@ -15,17 +16,36 @@ const APPLETS = [
     // Requests to the backend that are fine on the public Site.
     mayRequest: [] as string[],
   },
+  {
+    name: 'Workout Timer',
+    path: '/workout',
+    shows: 'Built-in',
+    hides: 'New Workout',
+    mayRequest: ['GET /workout/workouts'],
+  },
 ];
 
+const ABS = { id: 1, name: 'Abs', totalSeconds: 600, builtIn: true };
+const LEGS = { id: 2, name: 'Legs', totalSeconds: 115, builtIn: true };
+
+/** What the backend answers. Anything else is an empty list, so that a control that should not be there would show. */
+const ANSWERS: Record<string, unknown> = {
+  // The backend sends no user's own Workout with local mode off. One is here to show that it would not show.
+  '/workout/workouts': [ABS, LEGS, { ...LEGS, id: 3, name: 'Private', builtIn: false }],
+  '/workout/workouts/1': { ...ABS, exercises: [{ name: 'Plank', durationSeconds: 30 }] },
+};
+
 /** Serves the build as Cloudflare does, and stands in for the backend. Lists what it is asked for. */
-async function serve(page: Page) {
+async function serve(page: Page, answers = ANSWERS) {
   const requested: string[] = [];
   await page.route('**/*', (route) => {
     const { origin, pathname } = new URL(route.request().url());
     if (origin !== SITE) {
-      requested.push(pathname);
-      // An empty list, so that a control that should not be there would show.
-      return route.fulfill({ json: [], headers: { 'access-control-allow-origin': '*' } });
+      requested.push(`${route.request().method()} ${pathname}`);
+      return route.fulfill({
+        json: answers[pathname] ?? [],
+        headers: { 'access-control-allow-origin': '*' },
+      });
     }
     const file = join(BUILD, pathname);
     const found = pathname !== '/' && existsSync(file);
@@ -43,8 +63,35 @@ for (const { name, path, shows, hides, mayRequest } of APPLETS) {
 
     await expect(page.getByText(hides, { exact: true })).toHaveCount(0);
     // The Site always requests its health, so finding that shows that requests are seen here.
-    expect(requested).toContain('/actuator/health');
-    const others = requested.filter((path) => path !== '/actuator/health');
-    expect(others.filter((path) => !mayRequest.includes(path))).toEqual([]);
+    expect(requested).toContain(HEALTH);
+    const others = requested.filter((request) => request !== HEALTH);
+    expect(others.filter((request) => !mayRequest.includes(request))).toEqual([]);
   });
 }
+
+test('Workout Timer shows only built-in Workouts and Start, and runs one', async ({ page }) => {
+  const requested = await serve(page);
+  await page.goto(SITE + '/workout');
+  const main = page.getByRole('main');
+  await expect(main.getByRole('button')).toHaveText(['Start', 'Start']);
+  await expect(main.getByText('10 min')).toBeVisible();
+  await expect(main.getByText('Private')).toHaveCount(0);
+  await expect(main.getByText('My Workouts')).toHaveCount(0);
+
+  await main.getByRole('button', { name: 'Start Abs' }).click();
+  await main.getByRole('button', { name: 'Start Workout' }).click();
+  await expect(main.locator('.current')).toHaveText('Plank');
+  await page.waitForLoadState('networkidle');
+  expect(requested.filter((request) => request !== HEALTH)).toEqual([
+    'GET /workout/workouts',
+    'GET /workout/workouts/1',
+  ]);
+});
+
+test('Workout Timer works with a backend that is not redeployed yet', async ({ page }) => {
+  await serve(page, { ...ANSWERS, '/workout/workouts': [{ id: 1, name: 'Abs' }] });
+  await page.goto(SITE + '/workout');
+  await expect(page.getByRole('button', { name: 'Start Workout' })).toBeVisible();
+  await page.getByRole('button', { name: 'All Workouts' }).click();
+  await expect(page.getByRole('main').getByRole('button')).toHaveText(['Start']);
+});
