@@ -11,7 +11,7 @@ import java.lang.annotation.Target;
 
 /** Text to tell things apart by. Unlike {@code @NotBlank}, it also refuses only no-break or zero-width spaces. */
 @StorableText
-@Pattern(regexp = "[\\p{Z}\\p{Cc}\\p{Cf}]*+[^\\x00][^\\x00]*+", message = "must not be blank")
+@Pattern(regexp = "[\\p{Z}\\p{Cc}\\p{Cf}]*[^\\p{Z}\\p{Cc}\\p{Cf}][^\\x00]*", message = "must not be blank")
 @Constraint(validatedBy = {})
 @Target({ElementType.FIELD, ElementType.ANNOTATION_TYPE})
 @Retention(RetentionPolicy.RUNTIME)

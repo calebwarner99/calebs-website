@@ -527,9 +527,13 @@ describe('Vehicle profiles', () => {
     it('sends nothing when cancelled', async () => {
       await open();
       await pick(SEDAN);
+      await type('VIN', 'CHANGED');
       prompt.mockReturnValue(null);
       await click('Update');
-      backend.expectNone(() => true);
+      expect(prompt).toHaveBeenCalledOnce();
+      expect(backend.match(() => true)).toEqual([]);
+      expect(field('VIN').value).toBe('CHANGED');
+      expect(status()).toBe('');
     });
 
     it('keeps the entries when it fails', async () => {
