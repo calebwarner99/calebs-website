@@ -13,9 +13,11 @@ import {
   viewChild,
 } from '@angular/core';
 import { environment } from '../../environments/environment';
+import { download } from '../download';
 import { FileDrop, refuseStrayFiles } from '../file-drop';
 import { warnBeforeLeaving } from '../leave-warning';
 import { LoadStatus } from '../load-status/load-status';
+import { today } from '../today';
 import { Autosave } from './autosave';
 import { BalancesStep } from './balances-step/balances-step';
 import { BucketsTable } from './buckets-table/buckets-table';
@@ -24,12 +26,13 @@ import { CsvChoices } from './csv-choices';
 import { CsvContents, CsvImport } from './csv-import/csv-import';
 import { AcceptedCsv, CsvPreview } from './csv-preview/csv-preview';
 import { EditSteps, StepsEdit } from './edit-steps/edit-steps';
-import { changeEntry, keepNames, OpenReview, withKeys, withUsedNames } from './entries';
+import { changeEntry, keepNames, OpenReview, OpenStep, withKeys, withUsedNames } from './entries';
 import { defaultName, thisMonth } from './months';
 import { NetWorth } from './net-worth/net-worth';
 import { NotesStep } from './notes-step/notes-step';
+import { ReviewExcel } from './review-excel';
 import { ReviewForm } from './review-form/review-form';
-import { isNotFound, MemoryReviews, ReviewStorage, SavedReviews } from './review-storage';
+import { isNotFound, MemoryReviews, reasonOf, ReviewStorage, SavedReviews } from './review-storage';
 import {
   AmountEntry,
   entriesOf,
@@ -42,6 +45,11 @@ import {
   savedForm,
 } from './reviews';
 import { SummaryStep } from './summary-step/summary-step';
+import { within } from './time-limit';
+
+/** An export waits no longer than this for the last changes to be saved, and then for the backup. */
+const SAVE_WITHIN_MS = 5000;
+const BACK_UP_WITHIN_MS = 10_000;
 
 @Component({
   // Leaving a field saves at once, so that going elsewhere right after finds everything saved.
@@ -73,6 +81,7 @@ export class Finance implements OnInit {
   protected readonly csvImport = viewChild(CsvImport);
 
   protected readonly savingAvailable = environment.savingAvailable;
+  private readonly excel = inject(ReviewExcel);
   private readonly storage: ReviewStorage = this.savingAvailable
     ? inject(SavedReviews)
     : new MemoryReviews();
@@ -107,7 +116,9 @@ export class Finance implements OnInit {
     },
   };
 
-  protected readonly busy = signal<'switch' | 'create' | 'delete' | undefined>(undefined);
+  protected readonly busy = signal<'switch' | 'create' | 'delete' | 'export' | undefined>(
+    undefined,
+  );
   /** For the same status while another Review loads as while the first does. */
   protected readonly switchStatus = {
     isLoading: computed(() => this.busy() === 'switch'),
@@ -175,7 +186,7 @@ export class Finance implements OnInit {
     warnBeforeLeaving(
       () =>
         this.savingAvailable
-          ? !this.saved() || !!this.invalid()
+          ? !this.saved() || !!this.invalid() || this.busy() === 'export'
           : !!this.review() || this.others().length > 0,
       () => this.consequence(),
     );
@@ -202,9 +213,12 @@ export class Finance implements OnInit {
     if (this.csvChoices.failed()) {
       return 'Your choices for the names in the CSV are not saved, and will be lost.';
     }
-    return this.saved()
+    if (!this.saved()) {
+      return 'Your last change is still being saved, and you will not see whether that worked.';
+    }
+    return this.invalid()
       ? 'What is not valid is not saved, and will be lost.'
-      : 'Your last change is still being saved, and you will not see whether that worked.';
+      : 'The Review is still being exported, and you will not get the file.';
   }
 
   /** Opens the most recently edited Review, or the form if there is none. */
@@ -394,9 +408,12 @@ export class Finance implements OnInit {
 
   /** Shows what a CSV would change. If another Review is still loading, that no longer opens. */
   protected openCsv(contents: CsvContents) {
-    if (this.busy() && this.busy() !== 'switch') return;
-    this.latestSwitch++;
-    this.busy.set(undefined);
+    const busy = this.busy();
+    if (busy === 'create' || busy === 'delete') return;
+    if (busy === 'switch') {
+      this.latestSwitch++;
+      this.busy.set(undefined);
+    }
     this.clearMessages();
     this.csv.set(contents);
     this.form.set('csv');
@@ -484,6 +501,56 @@ export class Finance implements OnInit {
     this.notice.set(`Deleted “${review.name}”.`);
     this.focusNow('h1');
     await this.load();
+  }
+
+  /** Downloads the Review as it is now, whatever fails before that. */
+  protected async export({ key, exported }: OpenStep) {
+    if (this.busy()) return;
+    this.clearMessages();
+    this.busy.set('export');
+    this.notice.set('Exporting…');
+    const review = savedForm(this.review()!);
+    const invalid = this.invalid();
+    try {
+      const problems = [await this.finishSaving(), await this.backUp()];
+      const { file, isCut } = await this.excel.create(review);
+      if (this.destroyRef.destroyed) return;
+      const name = `${today()} Finances.xlsx`;
+      download(file, name);
+      if (!exported) {
+        this.editEntry(key, { exported: true });
+        void this.autosave.flush();
+      }
+      if (invalid) problems.push(`Not in the file, as it is not valid: ${invalid}.`);
+      if (isCut) problems.push('A name is too long for Excel, and is cut off in the file.');
+      const warnings = problems.filter((problem) => problem);
+      const done = `Downloaded “${name}”.`;
+      this.clearMessages();
+      if (warnings.length) this.fail([done, ...warnings].join(' '));
+      else this.notice.set(done);
+    } catch (error) {
+      console.error(error);
+      this.clearMessages();
+      this.fail('Could not create the Excel file. Try again.');
+    } finally {
+      this.busy.set(undefined);
+    }
+  }
+
+  /** Returns what went wrong, if anything. */
+  private async finishSaving(): Promise<string> {
+    const saving = Promise.all([this.autosave.flush(), this.csvChoices.save()]);
+    if (!(await within(SAVE_WITHIN_MS, saving))) return 'Your last changes are still being saved.';
+    return this.saved() ? '' : 'Your last changes could not be saved.';
+  }
+
+  /** Returns what went wrong, if anything. */
+  private async backUp(): Promise<string> {
+    const backup = this.storage.backUp().then(
+      () => '',
+      (error: unknown) => `The backup failed: ${reasonOf(error)}`,
+    );
+    return (await within(BACK_UP_WITHIN_MS, backup)) ?? 'The backup was not finished in time.';
   }
 
   protected async retry() {

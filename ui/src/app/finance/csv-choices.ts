@@ -1,5 +1,6 @@
 import { computed, signal } from '@angular/core';
 import { CsvMapping, ReviewStorage } from './review-storage';
+import { within } from './time-limit';
 
 /** Reading a CSV waits no longer than this for the choices from before. */
 const LOAD_WITHIN_MS = 5000;
@@ -21,12 +22,10 @@ export class CsvChoices {
   constructor(private readonly storage: ReviewStorage) {}
 
   async load(): Promise<EarlierChoices> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<undefined>((resolve) => {
-      timer = setTimeout(() => resolve(undefined), LOAD_WITHIN_MS);
-    });
-    const saved = await Promise.race([this.storage.mappings().catch(() => undefined), late]);
-    clearTimeout(timer);
+    const saved = await within(
+      LOAD_WITHIN_MS,
+      this.storage.mappings().catch(() => undefined),
+    );
     return { mappings: replaceSame(saved ?? [], this.unsaved()), failed: !saved };
   }
 

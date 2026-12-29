@@ -6,6 +6,8 @@ import { Review, ReviewSummary, savedForm } from './reviews';
 
 const REVIEWS_URL = `${environment.apiBaseUrl}/finance/reviews`;
 
+const BACKUPS_URL = `${environment.apiBaseUrl}/backups`;
+
 const MAPPINGS_URL = `${environment.apiBaseUrl}/finance/csv-mappings`;
 
 export const isNotFound = (error: unknown) =>
@@ -13,6 +15,13 @@ export const isNotFound = (error: unknown) =>
 
 export const isRejected = (error: unknown) =>
   error instanceof HttpErrorResponse && error.status === 400;
+
+/** Why the backend refused, in its words if it gave a reason. */
+export function reasonOf(error: unknown): string {
+  const answer: unknown = error instanceof HttpErrorResponse ? error.error : undefined;
+  const { detail } = (answer ?? {}) as { detail?: unknown };
+  return typeof detail === 'string' && detail ? detail : 'the backend did not say why.';
+}
 
 /** What a name in a CSV stands for, in every Review: a Bucket by its name, or null to ignore it. */
 export interface CsvMapping {
@@ -33,6 +42,8 @@ export interface ReviewStorage {
   mappings(): Promise<CsvMapping[]>;
   /** Adds these, or replaces the ones for the same names. */
   saveMappings(mappings: readonly CsvMapping[]): Promise<void>;
+  /** Backs up everything that is saved, with the Reviews. */
+  backUp(): Promise<void>;
 }
 
 /** Keeps Reviews in the backend's database. */
@@ -75,6 +86,11 @@ export class SavedReviews implements ReviewStorage {
 
   async saveMappings(mappings: readonly CsvMapping[]) {
     await this.write(() => this.http.put(MAPPINGS_URL, mappings));
+  }
+
+  /** Does not wait for writes: when one hangs, there is still a backup of the rest. */
+  async backUp() {
+    await firstValueFrom(this.http.post(BACKUPS_URL, null));
   }
 
   private async read<T>(url: string): Promise<T> {
@@ -127,4 +143,7 @@ export class MemoryReviews implements ReviewStorage {
   async saveMappings(mappings: readonly CsvMapping[]) {
     for (const mapping of mappings) this.mappingsByName.set(mapping.csvName, mapping);
   }
+
+  /** There is nothing to back up. */
+  async backUp() {}
 }
