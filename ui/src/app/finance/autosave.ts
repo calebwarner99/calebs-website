@@ -22,6 +22,7 @@ export class Autosave {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private running: Promise<void> | undefined;
   private paused = false;
+  private stopped = false;
 
   constructor(
     private readonly review: Signal<Review | undefined>,
@@ -40,6 +41,7 @@ export class Autosave {
   /** To be called after every change. */
   changed() {
     this.cancelTimer();
+    if (this.stopped) return;
     this.timer = setTimeout(() => this.flush(), SAVE_AFTER_MS);
   }
 
@@ -51,7 +53,9 @@ export class Autosave {
   /** Saves everything, also what changes meanwhile. Returns whether that worked. */
   async flush(): Promise<boolean> {
     this.cancelTimer();
-    this.running ??= this.saveAll().finally(() => (this.running = undefined));
+    if (!this.stopped) {
+      this.running ??= this.saveAll().finally(() => (this.running = undefined));
+    }
     await this.running;
     return this.upToDate();
   }
@@ -76,6 +80,16 @@ export class Autosave {
     this.paused = false;
     this.saved.set(undefined);
     this.changed();
+  }
+
+  /**
+   * For when the Applet is left. What is not saved yet is saved right away or never: later, the Review may
+   * have been opened again and changed, and the copy here would overwrite that.
+   */
+  stop() {
+    if (!this.problem()) void this.flush();
+    this.cancelTimer();
+    this.stopped = true;
   }
 
   private cancelTimer() {

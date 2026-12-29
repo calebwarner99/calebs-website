@@ -8,6 +8,7 @@ import {
   ElementRef,
   inject,
   Injector,
+  OnInit,
   signal,
   viewChild,
 } from '@angular/core';
@@ -52,7 +53,7 @@ import { SummaryStep } from './summary-step/summary-step';
   styleUrl: './finance.scss',
   templateUrl: './finance.html',
 })
-export class Finance {
+export class Finance implements OnInit {
   private readonly injector = inject(Injector);
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly destroyRef = inject(DestroyRef);
@@ -150,9 +151,7 @@ export class Finance {
       () => this.consequence(),
     );
     // The visitor may leave in spite of the warning.
-    this.destroyRef.onDestroy(() => {
-      if (!this.autosave.problem()) void this.autosave.flush();
-    });
+    this.destroyRef.onDestroy(() => this.autosave.stop());
     // The message about a failed save may have come up over the field that is being filled in.
     afterRenderEffect(() => {
       const focused = document.activeElement;
@@ -160,6 +159,9 @@ export class Finance {
         focused.scrollIntoView({ block: 'nearest' });
       }
     });
+  }
+
+  ngOnInit() {
     void this.load();
   }
 

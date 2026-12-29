@@ -16,7 +16,7 @@ const step = (page: Page, name: string) =>
 const picker = (page: Page) => page.getByLabel('Review', { exact: true });
 const picked = (page: Page) => picker(page).locator('option:checked');
 const saved = (page: Page) => page.getByText('Saved', { exact: true });
-const bucketRow = (page: Page, name: string) => page.getByRole('row', { name });
+const bucketRow = (page: Page, name: string) => page.getByRole('group', { name, exact: true });
 
 async function create(page: Page, start: string, end: string) {
   await page.getByLabel('Start month').fill(start);
@@ -129,7 +129,7 @@ test('compares Actuals to Targets for all the months, also in Summary', async ({
     await step(page, title).click();
     await expect(bucketRow(page, 'Groceries')).toContainText('Within Target');
     await expect(bucketRow(page, 'Gas')).toContainText('Over Target');
-    await expect(bucketRow(page, 'Gas').getByRole('cell').nth(1)).toHaveText('$100');
+    await expect(bucketRow(page, 'Gas').getByRole('definition').nth(1)).toHaveText('$100');
     await expect(bucketRow(page, 'Restaurants')).not.toContainText(/(Within|Over) Target/);
   }
   await expect(saved(page)).toBeVisible();
@@ -280,7 +280,6 @@ test('fits a phone', async ({ page }) => {
     if (title !== 'Buckets') continue;
     await page.getByLabel('Actual for Gas').fill('9999999999999.99');
     expect(await width(), 'a long amount').toBe(375);
-    // The labels stand in for the column headers, which are only there for screen readers.
-    await expect(bucketRow(page, 'Gas').getByRole('cell')).toHaveCount(3);
+    await expect(bucketRow(page, 'Gas').getByRole('definition')).toHaveCount(3);
   }
 });

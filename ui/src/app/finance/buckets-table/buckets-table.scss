@@ -4,74 +4,77 @@
   display: block;
 }
 
-// The Actuals are level with the text beside them.
-td,
-th {
-  vertical-align: middle;
+.row {
+  padding-block: 0.5rem;
+  border-bottom: 1px solid var(--bulma-border);
 }
 
-.status.is-over {
-  color: var(--bulma-danger-on-scheme);
+.titles,
+.name {
+  color: var(--bulma-text-strong);
   font-weight: 600;
 }
 
-@include mixins.tablet {
-  // Otherwise names break in the middle while other columns have room to spare.
-  tbody th {
-    width: 25%;
-  }
+.name,
+dd {
+  overflow-wrap: anywhere;
+}
 
-  app-amount-field {
-    display: block;
-    width: 9rem;
+dd {
+  color: var(--bulma-text-strong);
+
+  &.is-over {
+    color: var(--bulma-danger-on-scheme);
+    font-weight: 600;
   }
 }
 
-// Each Bucket becomes a block with a line per amount, as five columns do not fit.
-@include mixins.mobile {
-  table,
-  tbody,
-  tr {
-    display: block;
+// Looks like a table, with the titles above the columns.
+@include mixins.tablet {
+  .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+    column-gap: 1rem;
+    align-items: center;
+  }
+
+  .titles {
+    align-items: end;
+    border-bottom-width: 2px;
+  }
+
+  .figures {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    column-gap: 1rem;
+    align-items: inherit;
   }
 
   // Still there for screen readers.
-  thead {
+  dt {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
   }
+}
 
-  tr {
-    padding-block: 0.75rem;
-    border-bottom: 1px solid var(--bulma-border);
+// Each Bucket becomes a block with a line per amount, as five columns do not fit.
+@include mixins.mobile {
+  .titles {
+    display: none;
   }
 
-  td,
-  th {
+  .row {
+    padding-block: 0.75rem;
+  }
+
+  .figures > div {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.75rem;
     align-items: center;
-    padding: 0.25rem 0;
-    border: 0;
-  }
-
-  tbody th {
-    display: block;
-  }
-
-  td::before {
-    content: attr(data-label);
-    // Not read out: the column header is.
-    content: attr(data-label) / '';
-    color: var(--bulma-text);
-    font-weight: 400;
-  }
-
-  .status.is-blank {
-    display: none;
+    padding-block: 0.25rem;
   }
 }

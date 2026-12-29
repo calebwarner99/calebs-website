@@ -112,13 +112,17 @@ describe('Finance Review', () => {
     [...page.querySelectorAll<HTMLButtonElement>('nav button')].map((b) => labelOf(b));
   const picked = () =>
     page.querySelector<HTMLSelectElement>('#review')!.selectedOptions[0].textContent!.trim();
+  /** Each Bucket's name, then its figures by their labels. */
   const rows = () =>
-    [...page.querySelectorAll('tbody tr')].map((row) =>
-      [...row.children].map(
-        (cell) => cell.querySelector('input')?.value ?? cell.textContent!.trim(),
-      ),
-    );
-  const figures = () => [...page.querySelectorAll('dd')].map((dd) => dd.textContent);
+    [...page.querySelectorAll('app-buckets-table [role=group]')].map((row) => [
+      row.querySelector('.name')!.textContent!.trim(),
+      ...['Monthly Target', 'Target for the Review', 'Actual', 'Status'].map((label) => {
+        const term = [...row.querySelectorAll('dt')].find((dt) => dt.textContent === label);
+        const figure = term?.nextElementSibling;
+        return figure?.querySelector('input')?.value ?? figure?.textContent!.trim() ?? '';
+      }),
+    ]);
+  const figures = () => [...page.querySelectorAll('app-net-worth dd')].map((dd) => dd.textContent);
 
   async function type(id: string, text: string) {
     input(id).focus();
@@ -578,7 +582,7 @@ describe('Finance Review', () => {
     expect(rows()).toEqual([...compared, ['Gifts', '$10', '$30', '', '']]);
     await click('Summary');
     expect(rows()).toEqual([...compared, ['Gifts', '$10', '$30', '—', '']]);
-    expect(page.querySelectorAll('tbody input').length).toBe(0);
+    expect(page.querySelectorAll('app-buckets-table input').length).toBe(0);
   });
 
   it('shows Net worth, Checklists and Notes in Summary', async () => {
@@ -791,6 +795,83 @@ describe('Finance Review', () => {
       expect(requests()).toBe(0);
       await reply(put);
       await reply(request('GET'), []);
+    });
+  });
+
+  describe('leaving and coming back', () => {
+    beforeEach(async () => {
+      await open(newReview(JANUARY));
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    });
+
+    async function leaveAndComeBack() {
+      const router = TestBed.inject(Router);
+      await router.navigateByUrl('/punsite');
+      await router.navigateByUrl('/finance');
+      await settle();
+    }
+
+    /** Answers what the new visit asks for, then types there. Only that may be saved, however long it takes. */
+    async function expectOnlyNewEntriesSaved() {
+      await reply(request('GET'), [{ id: 1, ...JANUARY }]);
+      await reply(request('GET', '/1'), { id: 1, ...newReview(JANUARY) });
+      await enter('balance-0', '777');
+      const put = request('PUT', '/1');
+      expect((put.request.body as Review).assets[0].amount).toBe('777.00');
+      await reply(put);
+      await vi.advanceTimersByTimeAsync(5000);
+      await settle();
+      expect(requests()).toBe(0);
+      expect(status()).toBe('Saved');
+    }
+
+    it('overwrites nothing after a delete that was refused meanwhile', async () => {
+      await click('Delete');
+      const refused = request('DELETE', '/1');
+      await leaveAndComeBack();
+      expect(requests()).toBe(0);
+      await fail(refused);
+      await expectOnlyNewEntriesSaved();
+    });
+
+    it('overwrites nothing when a save was about to be tried again', async () => {
+      await enter('balance-0', '5');
+      await fail(request('PUT', '/1'));
+      await type('balance-0', '6');
+      await leaveAndComeBack();
+      await expectOnlyNewEntriesSaved();
+    });
+
+    it('overwrites nothing when a new Review was still being created', async () => {
+      await enter('balance-0', '5');
+      await fail(request('PUT', '/1'));
+      await click('New Review');
+      await click('Create Review');
+      const late = request('GET');
+      await leaveAndComeBack();
+      const list = request('GET');
+      await reply(late, [{ id: 1, ...JANUARY }]);
+      expect(requests()).toBe(0);
+      await reply(list, [{ id: 1, ...JANUARY }]);
+      await reply(request('GET', '/1'), { id: 1, ...newReview(JANUARY) });
+      expect(status()).toBe('Saved');
+    });
+
+    it('waits for all that was entered to be saved, also during a save', async () => {
+      await enter('balance-0', '5');
+      const first = request('PUT', '/1');
+      await type('balance-0', '6');
+      await leaveAndComeBack();
+      await reply(first);
+      const second = request('PUT', '/1');
+      expect((second.request.body as Review).assets[0].amount).toBe('6.00');
+      await reply(request('GET'), [{ id: 1, ...JANUARY }]);
+      // The Review itself is read only after the last save.
+      expect(requests()).toBe(0);
+      await reply(second);
+      await reply(request('GET', '/1'), { id: 1, ...newReview(JANUARY) });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(requests()).toBe(0);
     });
   });
 
