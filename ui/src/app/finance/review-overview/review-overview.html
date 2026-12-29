@@ -1,0 +1,43 @@
+@for (step of steps(); track step.key) {
+  <section class="block" [attr.aria-labelledby]="'overview-step-' + step.key">
+    <h3 class="title is-5" [id]="'overview-step-' + step.key">{{ step.title }}</h3>
+    @if (balancesOf(step); as balances) {
+      <dl>
+        @for (balance of balances; track balance.key) {
+          <div>
+            <dt>{{ balance.name }}</dt>
+            <dd>{{ show(balance.amount) }}</dd>
+          </div>
+        }
+      </dl>
+      @if (!balances.length) {
+        <p>—</p>
+      }
+    }
+    @switch (step.kind) {
+      @case ('NET_WORTH') {
+        <app-net-worth [review]="review()" />
+      }
+      @case ('BUCKETS') {
+        <app-buckets-table [readonly]="true" [buckets]="review().buckets" [months]="review()" />
+      }
+      @case ('CHECKLIST') {
+        <ul>
+          @for (item of step.items; track item.key) {
+            <li>
+              <span role="img" [attr.aria-label]="item.ticked ? 'Ticked' : 'Not ticked'">{{
+                item.ticked ? '✓' : '○'
+              }}</span>
+              {{ item.name }}
+            </li>
+          } @empty {
+            <li>—</li>
+          }
+        </ul>
+      }
+      @case ('NOTES') {
+        <p class="notes">{{ step.notes.trim() ? step.notes : '—' }}</p>
+      }
+    }
+  </section>
+}

@@ -1,7 +1,6 @@
 import { Component, computed, input, output } from '@angular/core';
-import { BucketsTable } from '../buckets-table/buckets-table';
 import { OpenReview } from '../entries';
-import { NetWorth } from '../net-worth/net-worth';
+import { ReviewOverview } from '../review-overview/review-overview';
 import { StepKind } from '../reviews';
 
 /** The Assets and Liabilities are part of Net Worth. */
@@ -9,7 +8,7 @@ const SHOWN: StepKind[] = ['NET_WORTH', 'BUCKETS', 'CHECKLIST', 'NOTES'];
 
 /** The other Steps of the Review on one screen in their order, to look at and to export. */
 @Component({
-  imports: [BucketsTable, NetWorth],
+  imports: [ReviewOverview],
   selector: 'app-summary-step',
   styleUrl: './summary-step.scss',
   templateUrl: './summary-step.html',

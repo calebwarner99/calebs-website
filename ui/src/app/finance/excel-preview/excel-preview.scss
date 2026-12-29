@@ -1,0 +1,30 @@
+:host {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+// Focused only to bring it into view and to screen readers.
+h2:focus {
+  outline: none;
+}
+
+ul {
+  list-style: disc;
+  padding-inline-start: 1.25rem;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 1rem;
+}
+
+dt {
+  color: var(--bulma-text-strong);
+}
+
+// Looks as Bulma's disabled controls do, but keeps its focus.
+[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}

@@ -27,10 +27,12 @@ import { CsvContents, CsvImport } from './csv-import/csv-import';
 import { AcceptedCsv, CsvPreview } from './csv-preview/csv-preview';
 import { EditSteps, StepsEdit } from './edit-steps/edit-steps';
 import { changeEntry, keepNames, OpenReview, OpenStep, withKeys, withUsedNames } from './entries';
+import { ExcelPreview } from './excel-preview/excel-preview';
+import { FileImport } from './file-import/file-import';
 import { defaultName, thisMonth } from './months';
 import { NetWorth } from './net-worth/net-worth';
 import { NotesStep } from './notes-step/notes-step';
-import { ReviewExcel } from './review-excel';
+import { ExcelContents, ReviewExcel } from './review-excel';
 import { ReviewForm } from './review-form/review-form';
 import { isNotFound, MemoryReviews, reasonOf, ReviewStorage, SavedReviews } from './review-storage';
 import {
@@ -65,7 +67,9 @@ const INSTEAD_OF_INVALID =
     CsvImport,
     CsvPreview,
     EditSteps,
+    ExcelPreview,
     FileDrop,
+    FileImport,
     LoadStatus,
     NetWorth,
     NotesStep,
@@ -83,6 +87,7 @@ export class Finance implements OnInit {
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly reviewForm = viewChild(ReviewForm);
   protected readonly csvImport = viewChild(CsvImport);
+  protected readonly excelImport = viewChild<FileImport<ExcelContents>>('excelImport');
 
   protected readonly savingAvailable = environment.savingAvailable;
   private readonly excel = inject(ReviewExcel);
@@ -107,6 +112,9 @@ export class Finance implements OnInit {
   protected readonly csv = signal<CsvContents | undefined>(undefined);
   /** The button that opened "Edit Steps", and the position of the Step that was open. */
   private editedFrom = { button: '', index: 0 };
+  protected readonly readExcel = (file: File) => this.excel.read(file);
+  /** What the Excel preview shows, which takes the place of the form for a new Review. */
+  protected readonly excelContents = signal<ExcelContents | undefined>(undefined);
 
   protected readonly loading = signal(false);
   private readonly loadError = signal<Error | undefined>(undefined);
@@ -269,6 +277,7 @@ export class Finance implements OnInit {
     this.autosave.follow(id);
     this.others.update((others) => others.filter((other) => other.id !== id));
     this.form.set(undefined);
+    this.excelContents.set(undefined);
     this.show(0);
   }
 
@@ -457,17 +466,51 @@ export class Finance implements OnInit {
     return this.closeForm();
   }
 
+  /** Shows what an Excel file has, unless a new Review is about to open. */
+  protected openExcel(contents: ExcelContents) {
+    if (this.busy()) return;
+    this.clearMessages();
+    this.excelContents.set(contents);
+    this.focusNow('#excel-title');
+    this.element.querySelector('#excel-title')?.scrollIntoView({ block: 'start' });
+  }
+
+  /** Goes back to the form, with what was typed there. */
+  protected closeExcel() {
+    if (this.busy()) return;
+    this.clearMessages();
+    this.excelContents.set(undefined);
+    this.focusNow('#excel-file');
+  }
+
+  protected async acceptExcel({ fileName, review }: ExcelContents) {
+    if (this.busy()) return;
+    if (await this.openAsNew(async () => review)) {
+      this.notice.set(`Imported “${fileName}” as a new Review.`);
+    }
+  }
+
   private async create(details: ReviewDetails) {
+    await this.openAsNew(async () => {
+      const source = await this.newest();
+      return newReview(details, source && savedForm(source));
+    });
+  }
+
+  /** Opens a Review that does not exist yet, and saves it. Returns whether it did. */
+  private async openAsNew(make: () => Promise<Review>): Promise<boolean> {
     this.clearMessages();
     this.busy.set('create');
     try {
-      const source = await this.newest();
-      if (!(await this.mayClose())) return;
-      this.open(undefined, newReview(details, source && savedForm(source)));
+      const review = await make();
+      if (!(await this.mayClose())) return false;
+      this.open(undefined, review);
       void this.autosave.flush();
       this.recoverFocus();
+      return true;
     } catch {
       if (!this.destroyRef.destroyed) this.fail('Could not create the Review. Try again.');
+      return false;
     } finally {
       this.busy.set(undefined);
     }
@@ -606,6 +649,9 @@ export class Finance implements OnInit {
     if (form === 'steps' || form === 'csv') {
       const target = form === 'steps' ? '#done' : '#csv-title';
       this.element.querySelector<HTMLElement>(target)!.focus({ preventScroll: true });
-    } else this.focusNow(this.element.querySelector('#step-title') ? '#step-title' : 'h1');
+    } else {
+      const title = ['#excel-title', '#step-title'].find((one) => this.element.querySelector(one));
+      this.focusNow(title ?? 'h1');
+    }
   }
 }

@@ -91,15 +91,48 @@
     (cancelled)="closeForm()"
   />
 } @else if (form(); as kind) {
-  <app-review-form
-    [title]="kind === 'create' ? 'New Review' : 'Name and months'"
-    [submitLabel]="kind === 'create' ? 'Create Review' : 'Change'"
-    [details]="details()"
-    [busy]="busy() === 'create'"
-    [cancellable]="!!review()"
-    (submitted)="submit($event)"
-    (cancelled)="closeForm()"
-  />
+  <!-- Hidden meanwhile, so that it keeps what is typed. -->
+  <div
+    #drop="appFileDrop"
+    [appFileDrop]="kind === 'create'"
+    [hidden]="!!excelContents()"
+    (filesDropped)="excelImport()?.open($event)"
+  >
+    <app-review-form
+      [title]="kind === 'create' ? 'New Review' : 'Name and months'"
+      [submitLabel]="kind === 'create' ? 'Create Review' : 'Change'"
+      [details]="details()"
+      [busy]="busy() === 'create'"
+      [cancellable]="!!review()"
+      (submitted)="submit($event)"
+      (cancelled)="closeForm()"
+    />
+    @if (kind === 'create') {
+      <app-file-import
+        #excelImport
+        title="Import from Excel"
+        fieldId="excel-file"
+        label="Choose an Excel file"
+        accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        [class.dragging]="drop.dragging()"
+        [reader]="readExcel"
+        (read)="openExcel($event)"
+      >
+        Or drop it here. It must be a file that Finance Review exported, which you may have changed
+        in Excel since. You see what is in it first, and accepting that creates a new Review. The
+        file is read in your browser, and never sent or stored.
+      </app-file-import>
+    }
+  </div>
+  @if (excelContents(); as contents) {
+    <app-excel-preview
+      class="review"
+      [contents]="contents"
+      [busy]="busy() === 'create'"
+      (accepted)="acceptExcel(contents)"
+      (cancelled)="closeExcel()"
+    />
+  }
 } @else if (shown(); as review) {
   <div class="columns is-desktop review">
     <nav class="column is-narrow" aria-label="Steps">
@@ -152,7 +185,7 @@
                   (changed)="editActual($event)"
                 />
                 <app-csv-import
-                  [class.dragging]="drop.dragging()"
+                  [dragging]="drop.dragging()"
                   [choices]="csvChoices"
                   (read)="openCsv($event)"
                 />

@@ -1,0 +1,22 @@
+<div class="box drop-area">
+  <h3 class="title is-5">{{ title() }}</h3>
+  <div class="file">
+    <label class="file-label">
+      <input
+        #picker
+        class="file-input"
+        type="file"
+        [id]="fieldId()"
+        [accept]="accept()"
+        [attr.aria-describedby]="fieldId() + '-help'"
+        (change)="pick(picker)"
+      />
+      <span class="file-cta">{{ label() }}</span>
+    </label>
+  </div>
+  <p [id]="fieldId() + '-help'"><ng-content /></p>
+  <p role="status">{{ reading() ? 'Reading the file…' : '' }}</p>
+  @if (problem()) {
+    <p class="notification is-danger" role="alert">{{ problem() }}</p>
+  }
+</div>

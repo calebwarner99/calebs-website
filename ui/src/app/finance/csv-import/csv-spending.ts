@@ -1,5 +1,6 @@
 import { isVisibleName } from '../../visible-name';
 import { inCents, isOverLimit, parseAmount } from '../amounts';
+import { UnusableFile } from '../unusable-file';
 import { CsvRow, splitCsv, UnclosedQuote } from './csv-rows';
 
 /** So that reading a file, and showing what is in it, takes a moment at most. */
@@ -8,9 +9,6 @@ const MAX_ROWS = 20_000;
 /** More than this are no Buckets, but another column such as descriptions. */
 const MAX_NAMES = 200;
 const MAX_NAME_LENGTH = 200;
-
-/** A CSV that can't be used at all. The message is for the visitor. */
-export class UnusableCsv extends Error {}
 
 export interface Spending {
   fileName: string;
@@ -36,10 +34,10 @@ export interface SkippedRow {
   reason: string;
 }
 
-/** Reads a CSV here in the browser, and totals its amounts by name. Throws UnusableCsv. */
+/** Reads a CSV here in the browser, and totals its amounts by name. Throws UnusableFile. */
 export async function readSpending(file: File): Promise<Spending> {
   if (file.size > MAX_MEGABYTES * 1024 * 1024) {
-    throw new UnusableCsv(
+    throw new UnusableFile(
       `This file is over ${MAX_MEGABYTES} MB. Split it up, or remove what you don’t need from it.`,
     );
   }
@@ -48,12 +46,12 @@ export async function readSpending(file: File): Promise<Spending> {
     bytes = await file.arrayBuffer();
   } catch {
     // Browsers present a dropped folder as a file.
-    throw new UnusableCsv('This could not be read. Choose a CSV file.');
+    throw new UnusableFile('This could not be read. Choose a CSV file.');
   }
   const text = decode(bytes);
   // Text has no null characters, unless its encoding is not known.
   if (text.includes('\0')) {
-    throw new UnusableCsv('This is not a CSV. If it is a spreadsheet, save it as a CSV first.');
+    throw new UnusableFile('This is not a CSV. If it is a spreadsheet, save it as a CSV first.');
   }
   return total(file.name, splitRows(text));
 }
@@ -76,15 +74,15 @@ function splitRows(text: string): CsvRow[] {
     rows = splitCsv(text);
   } catch (error) {
     if (!(error instanceof UnclosedQuote)) throw error;
-    throw new UnusableCsv(
+    throw new UnusableFile(
       `A quote in row ${error.row} is never closed, so the rest of the file can’t be read.`,
     );
   }
   // Rows of only commas, which spreadsheets add, are empty too.
   const filled = rows.filter(({ fields }) => fields.some((field) => field.trim()));
-  if (!filled.length) throw new UnusableCsv('This file is empty.');
+  if (!filled.length) throw new UnusableFile('This file is empty.');
   if (filled.length > MAX_ROWS) {
-    throw new UnusableCsv(
+    throw new UnusableFile(
       `This file has over ${MAX_ROWS.toLocaleString('en-US')} rows. Split it up into smaller ones.`,
     );
   }
@@ -123,23 +121,23 @@ function findColumns(rows: CsvRow[]): Columns {
   if (isReliable && amount >= 0 && bucket >= 0) return { amount, bucket, width, header: first };
   const separator = otherSeparator(first);
   if (separator) {
-    throw new UnusableCsv(
+    throw new UnusableFile(
       `This file has ${separator} between its columns. Save it as a CSV with commas instead.`,
     );
   }
   if (!isReliable) {
-    throw new UnusableCsv(
+    throw new UnusableFile(
       `The quotes in row ${first.number} don’t match up, so it is not clear what the columns are.`,
     );
   }
   // One of the columns by position would be the wrong one, such as a balance.
   if (amount >= 0) {
-    throw new UnusableCsv(
+    throw new UnusableFile(
       'It has an Amount column, but none for the Bucket. Name that column Bucket or Category.',
     );
   }
   if (bucket >= 0) {
-    throw new UnusableCsv(
+    throw new UnusableFile(
       `It has a column “${first.fields[bucket].trim()}”, but none for the amounts. Name that column Amount.`,
     );
   }
@@ -166,13 +164,13 @@ function total(fileName: string, rows: CsvRow[]): Spending {
     columns.header ? `the column “${columns.header.fields[index].trim()}”` : `column ${index + 1}`;
   const bucketColumn = describe(columns.bucket);
   if (names.size > MAX_NAMES) {
-    throw new UnusableCsv(
+    throw new UnusableFile(
       `There are over ${MAX_NAMES} different names in ${bucketColumn}, so those are probably not Buckets. ` +
         'Name the right columns Amount and Bucket.',
     );
   }
   if (!names.size && !skipped.length) {
-    throw new UnusableCsv('This file has headers, but no rows below them.');
+    throw new UnusableFile('This file has headers, but no rows below them.');
   }
   return {
     fileName,
