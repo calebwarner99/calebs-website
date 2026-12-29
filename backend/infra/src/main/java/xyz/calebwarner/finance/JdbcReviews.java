@@ -36,6 +36,7 @@ class JdbcReviews implements Reviews {
                         """)
                 .param("userId", userId)
                 .query(ReviewRow.class)
+                .list()
                 .stream()
                 .map(ReviewRow::toSummary)
                 .toList();
@@ -93,6 +94,7 @@ class JdbcReviews implements Reviews {
                         ORDER BY i.step_position, i.position
                         """, userId, id)
                 .query(ChecklistItemRow.class)
+                .list()
                 .stream()
                 .collect(groupingBy(
                         ChecklistItemRow::stepPosition,
@@ -105,6 +107,7 @@ class JdbcReviews implements Reviews {
                         ORDER BY s.position
                         """, userId, id)
                 .query(StepRow.class)
+                .list()
                 .stream()
                 .map(row -> new Step(
                         row.kind(),

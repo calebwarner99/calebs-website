@@ -1,6 +1,7 @@
 package xyz.calebwarner.finance;
 
 import com.jayway.jsonpath.JsonPath;
+import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -19,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import xyz.calebwarner.CurrentUser;
 import xyz.calebwarner.TestDatabase;
 
+import javax.sql.DataSource;
 import java.math.BigDecimal;
 import java.time.YearMonth;
 import java.util.List;
@@ -120,6 +122,9 @@ class ReviewEndpointTests {
 
     @Autowired
     private JdbcClient jdbc;
+
+    @Autowired
+    private DataSource dataSource;
 
     @Autowired
     private Reviews reviews;
@@ -243,6 +248,17 @@ class ReviewEndpointTests {
             assertThat(reviews.find(user.id(), id)).contains(ANOTHER_USERS);
         } finally {
             reviews.delete(user.id(), id);
+        }
+    }
+
+    /** Also without that transaction, whose end would give back a connection that a query kept. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void keepsNoDatabaseConnection() throws Exception {
+        int poolSize = ((HikariDataSource) dataSource).getMaximumPoolSize();
+        for (int i = 0; i <= poolSize; i++) {
+            mvc.perform(get(REVIEWS)).andExpect(status().isOk());
+            mvc.perform(get(REVIEW, 999_999)).andExpect(status().isNotFound());
         }
     }
 
