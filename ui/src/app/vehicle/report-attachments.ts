@@ -1,11 +1,14 @@
 import {
   concatTransformationMatrix,
+  decodePDFRawStream,
   drawObject,
+  PDFAcroTerminal,
   PDFArray,
   PDFBool,
   PDFDict,
   PDFDocument,
   PDFHeader,
+  PDFHexString,
   PDFImage,
   PDFInvalidObject,
   PDFName,
@@ -16,7 +19,10 @@ import {
   PDFPage,
   PDFPageLeaf,
   PDFPageTree,
+  PDFRawStream,
   PDFRef,
+  PDFString,
+  PDFWidgetAnnotation,
   popGraphicsState,
   pushGraphicsState,
   scale,
@@ -188,13 +194,16 @@ function isCutOff(file: ArrayBuffer): boolean {
   return lastIndexOf(bytes, 'startxref') < lastIndexOf(bytes, 'endobj');
 }
 
-/** Whether objects were lost because the stream holding them can't be read. */
+/**
+ * Whether damage took other objects with it: those in a stream that can't be read, or the one after a
+ * damaged object without an end, which the PDF library takes for a part of it.
+ */
 function hasLostObjects(pdf: PDFDocument): boolean {
   return pdf.context.enumerateIndirectObjects().some(([, object]) => {
     if (!(object instanceof PDFInvalidObject)) return false;
     const bytes = new Uint8Array(object.sizeInBytes());
     object.copyBytesInto(bytes, 0);
-    return ['/ObjStm', '/XRef'].some((type) => lastIndexOf(bytes, type) >= 0);
+    return ['/ObjStm', '/XRef', ' obj'].some((type) => lastIndexOf(bytes, type) >= 0);
   });
 }
 
@@ -226,11 +235,110 @@ function pagesOf(pdf: PDFDocument): PDFRef[] {
   return pages;
 }
 
+/** How a widget, a form field's place on a page, looks. */
+function storedLook(widget: PDFWidgetAnnotation): PDFObject | undefined {
+  const looks = widget.dict.lookup(PDFName.of('AP'));
+  const look = looks instanceof PDFDict ? looks.lookup(PDFName.of('N')) : undefined;
+  return look === PDFNull ? undefined : look;
+}
+
+/** Whether a widget needs drawing to show its text. In doubt, what is stored is kept. */
+function lacksText(widget: PDFWidgetAnnotation): boolean {
+  const look = storedLook(widget);
+  if (!(look instanceof PDFRawStream)) return !look;
+  try {
+    const content = new TextDecoder('latin1').decode(decodePDFRawStream(look).decode());
+    // Operators for text, other objects, images and curves, as text can be drawn with any of them.
+    return !/Tj|TJ|Do|BI|['"]|\bc\b/.test(content);
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a form field has a value that its page does not show. */
+function isUndrawn(field: PDFAcroTerminal): boolean {
+  const { context } = field.dict;
+  const attribute = (name: string) =>
+    context.lookup(field.getInheritableAttribute(PDFName.of(name)));
+  const value = attribute('V');
+  const isEmpty =
+    !value ||
+    value === PDFNull ||
+    value === PDFName.of('Off') ||
+    (value instanceof PDFArray && !value.size()) ||
+    ((value instanceof PDFString || value instanceof PDFHexString) && !value.decodeText());
+  if (isEmpty) return false;
+
+  const hiddenFlags = 0b100010;
+  const widgets = field.getWidgets().filter((widget) => !(widget.getFlags() & hiddenFlags));
+  const passwordFlag = 1 << 13;
+  switch (attribute('FT')) {
+    case PDFName.of('Tx'):
+      return !(field.getFlags() & passwordFlag) && widgets.some(lacksText);
+    case PDFName.of('Ch'):
+      return widgets.some(lacksText);
+    case PDFName.of('Btn'):
+      // Often only the look of a ticked box is stored, so one look is enough.
+      return widgets.length > 0 && !widgets.some(storedLook);
+    default:
+      return false;
+  }
+}
+
+/** The parts of a form field that exist. The others are removed, as the PDF library fails for them. */
+function kidsOf(field: PDFDict): PDFObject[] {
+  const key = PDFName.of('Kids');
+  const kids = field.lookup(key);
+  if (!(kids instanceof PDFArray)) return [];
+  const present = kids.asArray().filter((kid) => field.context.lookup(kid) instanceof PDFDict);
+  field.set(key, field.context.obj(present));
+  return present;
+}
+
+/** The form's fields to draw, skipping damaged ones, which the PDF library fails for. */
+function undrawnFields({ context }: PDFDocument, form: PDFDict): PDFRef[] {
+  const undrawn: PDFRef[] = [];
+  const seen = new Set<PDFObject>();
+  const visit = (fields: PDFObject[]) => {
+    for (const ref of fields) {
+      const field = context.lookup(ref);
+      if (!(ref instanceof PDFRef) || !(field instanceof PDFDict) || seen.has(ref)) continue;
+      seen.add(ref);
+      const kids = kidsOf(field);
+      // Kids with a name are fields themselves. Otherwise they are this field's widgets.
+      if (kids.some((kid) => context.lookup(kid, PDFDict).has(PDFName.of('T')))) visit(kids);
+      else if (isUndrawn(PDFAcroTerminal.fromDict(field, ref))) undrawn.push(ref);
+    }
+  };
+  const fields = form.lookup(PDFName.of('Fields'));
+  if (fields instanceof PDFArray) visit(fields.asArray());
+  return undrawn;
+}
+
 /** Draws form entries that the PDF leaves to viewers to draw, as the form itself is not copied. */
 async function drawFormEntries(pdf: PDFDocument) {
-  const form = pdf.catalog.lookupMaybe(PDFName.of('AcroForm'), PDFDict);
-  if (form?.lookup(PDFName.of('NeedAppearances')) !== PDFBool.True) return;
-  pdf.getForm().updateFieldAppearances();
+  const formDict = pdf.catalog.lookup(PDFName.of('AcroForm'));
+  if (!(formDict instanceof PDFDict)) return;
+  if (formDict.lookup(PDFName.of('NeedAppearances')) !== PDFBool.True) return;
+  const undrawn = undrawnFields(pdf, formDict);
+  if (!undrawn.length) return;
+  formDict.set(PDFName.of('Fields'), pdf.context.obj(undrawn));
+
+  const form = pdf.getForm();
+  const looksKey = PDFName.of('AP');
+  const kept: [widget: PDFDict, looks: PDFDict][] = [];
+  for (const field of form.getFields()) {
+    form.markFieldAsDirty(field.ref);
+    for (const widget of field.acroField.getWidgets()) {
+      if (!storedLook(widget)) widget.dict.delete(looksKey);
+      // The PDF library draws all of a field's widgets, even if only one of them needs it.
+      else if (!lacksText(widget)) {
+        kept.push([widget.dict, widget.dict.lookup(looksKey, PDFDict).clone()]);
+      }
+    }
+  }
+  form.updateFieldAppearances();
+  for (const [widget, looks] of kept) widget.set(looksKey, looks);
   await pdf.flush();
 }
 

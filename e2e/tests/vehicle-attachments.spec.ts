@@ -393,6 +393,80 @@ test('draws form entries that the PDF leaves to the viewer', async ({ page }) =>
   await expect(page.getByRole('alert').locator('strong')).toHaveText(['other letters.pdf']);
 });
 
+test('keeps the look of form entries, unless it does not show their value', async ({ page }) => {
+  const look = (content: string) =>
+    `<< /Type /XObject /Subtype /Form /BBox [0 0 100 100] /Resources << /Font << /F1 3 0 R >> >> ` +
+    `/Length ${content.length} >>\nstream\n${content}\nendstream`;
+  // From the bottom of the page up, 100 points each.
+  const widget = (row: number, rest: string) =>
+    `<< /Type /Annot /Subtype /Widget /F 4 /Rect [0 ${row * 100} 100 ${row * 100 + 100}] ${rest} >>`;
+  const RED = 20;
+  const BLANK = 21;
+  const TEXT = 22;
+  const file = pdf(
+    [
+      {
+        attributes: `/Annots [${[10, 11, 13, 14, 15, 16, 17, 18].map((n) => `${n} 0 R`).join(' ')}]`,
+      },
+    ],
+    {
+      // 97 does not exist.
+      catalog:
+        '/AcroForm << /NeedAppearances true /DA (/F1 20 Tf 0 g) ' +
+        '/Fields [97 0 R 10 0 R 11 0 R 12 0 R 15 0 R 16 0 R 17 0 R 19 0 R] >>',
+      objects: [
+        // Check boxes, of which only the ticked look is stored.
+        widget(0, `/FT /Btn /T (unticked) /V /Off /AS /Off /AP << /N << /Yes ${RED} 0 R >> >>`),
+        widget(1, `/FT /Btn /T (ticked) /V /Yes /AS /Yes /AP << /N << /Yes ${RED} 0 R >> >>`),
+        // Radio buttons.
+        '<< /FT /Btn /Ff 32768 /T (radio) /V /a /Kids [13 0 R 14 0 R 97 0 R] >>',
+        widget(2, `/Parent 12 0 R /AS /a /AP << /N << /a ${RED} 0 R >> >>`),
+        widget(3, `/Parent 12 0 R /AS /Off /AP << /N << /b ${RED} 0 R >> >>`),
+        // Text whose stored look is out of date.
+        widget(4, `/FT /Tx /T (old) /V (Redrawn) /AP << /N ${BLANK} 0 R >>`),
+        // Letters that the PDF library can't draw, with a good look.
+        widget(5, `/FT /Tx /T (other) /V <FEFF0416> /AP << /N ${TEXT} 0 R >>`),
+        // No type.
+        widget(6, `/T (untyped) /V (x) /AP << /N ${RED} 0 R >>`),
+        // In a group.
+        widget(7, '/Parent 19 0 R /FT /Tx /T (name) /V (Grouped)'),
+        '<< /T (group) /Kids [18 0 R 97 0 R] >>',
+        look('1 0 0 rg 0 0 100 100 re f'),
+        look('/Tx BMC EMC'),
+        look('0 0 1 rg 0 0 100 100 re f BT /F1 20 Tf 1 g 5 40 Td (Kept) Tj ET'),
+      ],
+    },
+  );
+
+  const { pages, report } = await attachedPages(page, file);
+
+  const color = await render(report, 2);
+  const corners = Array.from({ length: 7 }, (_, row) => color(5 / 612, (787 - row * 100) / 792));
+  expect(corners).toEqual(['white', 'red', 'red', 'white', 'white', 'blue', 'red']);
+  const { fnArray, argsArray } = await pages[0].pdfPage.getOperatorList();
+  const texts = argsArray
+    .filter((_, i) => fnArray[i] === OPS.showText)
+    .map(([glyphs]) => glyphs.map((glyph: { unicode?: string }) => glyph.unicode ?? '').join(''));
+  expect(texts).toEqual(['Redrawn', 'Kept', 'Grouped']);
+});
+
+test('shows a ticked box without a stored look', async ({ page }) => {
+  const { report } = await attachedPages(
+    page,
+    pdf([{ attributes: '/Annots [10 0 R]' }], {
+      catalog: '/AcroForm << /NeedAppearances true /Fields [10 0 R] >>',
+      objects: [
+        '<< /Type /Annot /Subtype /Widget /F 4 /Rect [0 692 100 792] /FT /Btn /T (a) /V /Yes /AS /Yes >>',
+      ],
+    }),
+  );
+  const color = await render(report, 2);
+  const seen = new Set<string>();
+  for (let x = 1; x < 100; x += 3)
+    for (let y = 1; y < 100; y += 3) seen.add(color(x / 612, y / 792));
+  expect([...seen]).toContain('black');
+});
+
 test('accepts damage that no page needs', async ({ page }) => {
   for (const mediaBox of ['[0 0 612 792]', '[0 0 1224 1584]']) {
     const { pages } = await attachedPages(
@@ -466,6 +540,15 @@ test('names the Attachments that can not be read, and downloads once they are re
     'lost objects.pdf': pdf([{}], {
       objects: ['<< /Type /ObjStm /N 1 /First 4 /Length 3 >>\nstream\nabc\nendstream'],
     }),
+    // The damaged object takes the next one, which the page uses, with it.
+    'swallowed object.pdf': Buffer.from(
+      pdf([{ attributes: '/Resources << /XObject << /X 11 0 R >> >>' }], {
+        objects: ['<< /Broken', '<< /Length 0 >>\nstream\n\nendstream'],
+      })
+        .toString('latin1')
+        .replace('/Broken\nendobj', '/Broken'),
+      'latin1',
+    ),
     'missing parts.pdf': pdf([{ attributes: '/Contents [98 0 R 99 0 R]' }]),
     'only the start.jpg': jpg.subarray(0, 20),
     'half.jpg': jpg.subarray(0, jpg.length / 2),
