@@ -1,0 +1,23 @@
+info:
+  name: PUT CSV mappings
+  type: http
+  seq: 18
+
+http:
+  method: PUT
+  url: "{{base_url}}/finance/csv-mappings"
+  body:
+    type: json
+    data: |-
+      [
+        { "csvName": "dining out", "bucket": "Restaurants" },
+        { "csvName": "transfers", "bucket": null }
+      ]
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
