@@ -1,6 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import {
   afterNextRender,
+  ChangeDetectorRef,
   Component,
   computed,
   DestroyRef,
@@ -69,6 +70,7 @@ function mustBeSeconds(field: SchemaPath<string>) {
 export class WorkoutEditor {
   private readonly http = inject(HttpClient);
   private readonly injector = inject(Injector);
+  private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly destroyRef = inject(DestroyRef);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
@@ -127,7 +129,13 @@ export class WorkoutEditor {
   protected readonly noExercises = computed(() => this.entries().exercises.length === 0);
 
   constructor() {
-    warnBeforeLeaving(() => this.hasChanges());
+    warnBeforeLeaving(
+      () => this.saving() || this.hasChanges(),
+      () =>
+        this.saving()
+          ? 'Your Workout is still being saved, and you will not see whether that worked.'
+          : 'What you entered will be lost.',
+    );
     // The button that opened the editor is gone, and the focus with it.
     this.afterRender(() => this.form.name().focusBoundControl());
   }
@@ -147,7 +155,7 @@ export class WorkoutEditor {
   protected add() {
     this.change((exercises) => {
       exercises.push(emptyExercise());
-      return () => this.form.exercises[exercises.length - 1].name().focusBoundControl();
+      return () => this.focusInRow(exercises.length - 1, 'input');
     });
   }
 
@@ -178,18 +186,22 @@ export class WorkoutEditor {
     });
   }
 
-  /** Changes a copy of the Exercises, then runs what `edit` returns once the change is on screen. */
+  /**
+   * Changes a copy of the Exercises, then runs what `edit` returns to move the focus. The change is
+   * put on screen at once for that: keys pressed before the focus has moved would be lost.
+   */
   private change(edit: (exercises: ExerciseEntries[]) => () => void) {
     if (this.saving()) return;
     const exercises = [...this.entries().exercises];
     const focus = edit(exercises);
     this.entries.update(({ name }) => ({ name, exercises }));
-    this.afterRender(focus);
+    this.changeDetector.detectChanges();
+    focus();
   }
 
-  private focusInRow(index: number, button: string) {
+  private focusInRow(index: number, control: string) {
     const row = this.element.querySelectorAll('[role=group]')[index];
-    const target = row?.querySelector<HTMLElement>(button);
+    const target = row?.querySelector<HTMLElement>(control);
     (target ?? this.element.querySelector<HTMLElement>('.add'))!.focus();
   }
 
@@ -243,6 +255,10 @@ export class WorkoutEditor {
       } else {
         this.failure.set(`Could not save “${workout.name}”. Your entries are still here.`);
       }
+      // It pushes itself and "Save" down, out of view on a small screen.
+      this.afterRender(() =>
+        this.element.querySelector('[role=alert]')?.scrollIntoView({ block: 'nearest' }),
+      );
     } finally {
       this.saving.set(false);
     }

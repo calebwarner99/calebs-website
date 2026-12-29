@@ -27,6 +27,11 @@
 @forward 'bulma/sass/grid/columns';
 @forward 'bulma/sass/layout/section';
 
+// Bulma lets clicks through a loading button, and one on what is behind it would take its focus.
+.button.is-loading {
+  pointer-events: auto;
+}
+
 // required: gives CSS variables their values. Light holds the base values, dark overrides the colors.
 // Importing all themes instead triples the CSS.
 :root {

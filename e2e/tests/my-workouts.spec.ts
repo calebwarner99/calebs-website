@@ -164,6 +164,80 @@ test('warns before unsaved changes are lost', async ({ page }) => {
   await expect(page.getByLabel('Workout name')).toHaveValue(name);
 });
 
+test('takes a long Workout typed without a pause', async ({ page }) => {
+  await openList(page);
+  await button(page, 'New Workout').click();
+  await expect(page.getByLabel('Workout name')).toBeFocused();
+  await page.keyboard.type(name);
+  await page.keyboard.press('Tab');
+  for (let number = 1; number <= 40; number++) {
+    if (number > 1) await button(page, 'Add Exercise').click();
+    await page.keyboard.type(`Exercise ${number}`);
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('30');
+  }
+  await button(page, 'Save').click();
+  await expect(listed(page, name)).toContainText('20 min');
+});
+
+test('keeps the focus on Save when it is clicked again while saving', async ({ page }) => {
+  await openList(page);
+  await button(page, 'New Workout').click();
+  await page.getByLabel('Workout name').fill(name);
+  await fillInExercise(page, 1, 'Squat', '30');
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  let saves = 0;
+  await page.route(MY_WORKOUTS, async (route) => {
+    saves++;
+    await held;
+    await route.continue();
+  });
+  const save = button(page, 'Save');
+  await save.click();
+  await expect(save).toHaveAttribute('aria-disabled', 'true');
+  const { x, y } = (await save.boundingBox())!;
+  await page.mouse.click(x + 5, y + 5);
+  await expect(save).toBeFocused();
+  answer();
+  await expect(listed(page, name)).toBeVisible();
+  expect(saves).toBe(1);
+});
+
+test('brings a failed save into view on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await openList(page);
+  await button(page, 'New Workout').click();
+  await page.getByLabel('Workout name').fill(name);
+  await fillInExercise(page, 1, 'Squat', '30');
+  await page.route(MY_WORKOUTS, (route) => route.abort());
+  await button(page, 'Save').click();
+  await expect(button(page, 'Retry')).toBeInViewport({ ratio: 1 });
+});
+
+for (const size of [
+  { width: 1280, height: 720 },
+  { width: 375, height: 740 },
+]) {
+  test(`shows a failed delete in view, ${size.width} px wide`, async ({ page }) => {
+    await page.setViewportSize(size);
+    const workouts = Array.from({ length: 12 }, (_, i) => ({
+      id: 1000 + i,
+      name: `Sample ${String(i + 1).padStart(2, '0')}`,
+      totalSeconds: 60,
+      builtIn: false,
+    }));
+    await page.route(WORKOUTS, (route) => route.fulfill({ json: workouts }));
+    await page.route(`${MY_WORKOUTS}/*`, (route) => route.abort());
+    await page.goto('/workout');
+    page.once('dialog', (dialog) => dialog.accept());
+    await button(page, 'Delete Sample 12').click();
+    const alert = listed(page, 'Sample 12').getByRole('alert');
+    await expect(alert).toContainText('Could not delete “Sample 12”.');
+    await expect(alert).toBeInViewport({ ratio: 1 });
+  });
+}
+
 test('fits a phone, even with long names', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await openList(page);
@@ -171,6 +245,11 @@ test('fits a phone, even with long names', async ({ page }) => {
   await saveSample(page);
   const width = () => page.evaluate(() => document.documentElement.scrollWidth);
   expect(await width()).toBe(375);
+  // The buttons are beside each other.
+  const tops = await listed(page, name)
+    .getByRole('button')
+    .evaluateAll((all) => all.map((one) => one.getBoundingClientRect().top));
+  expect(new Set(tops).size).toBe(1);
   await button(page, `Edit ${name}`).click();
   await expect(page.getByLabel('Workout name')).toHaveValue(name);
   expect(await width()).toBe(375);

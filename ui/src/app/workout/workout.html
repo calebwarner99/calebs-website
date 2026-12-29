@@ -14,9 +14,6 @@
         New Workout
       </button>
       <p class="block" role="status">{{ notice() }}</p>
-      @if (failure()) {
-        <p class="notification is-danger" role="alert">{{ failure() }}</p>
-      }
     }
     @for (group of groups(); track group.title) {
       <section class="block" [attr.aria-label]="group.title">
@@ -79,6 +76,11 @@
                 </button>
               }
             </div>
+            @if (failedId() === summary.id) {
+              <p class="notification is-danger failure" role="alert">
+                Could not delete “{{ summary.name }}”. Try again.
+              </p>
+            }
           </div>
         } @empty {
           <p>You have no Workouts of your own yet. Create one, or copy a built-in one.</p>

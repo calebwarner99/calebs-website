@@ -17,7 +17,7 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 - Sign-in: Google only, through Spring Security (`docs/adr/0003-google-sign-in-only.md`). Not added yet.
 - UI test and format: Vitest, jsdom, Prettier.
 - Backend: Java 25, Spring Boot 4.2 (Web MVC, Validation, Actuator), Maven 3.10 multi-module. Tests: Spring Boot test starters.
-- Database: PostgreSQL. Neon (prod), Docker `postgres:18` (local). Flyway owns the schema; Spring Data JDBC repositories read data without a user, and `JdbcClient` SQL private data (`docs/adr/0001-spring-data-jdbc.md`).
+- Database: PostgreSQL. Neon (prod), Docker `postgres:18` (local). Flyway owns the schema; `JdbcClient` SQL reads and writes every table that can hold a user's data, naming the user; Spring Data JDBC repositories are for the others, of which there are none yet (`docs/adr/0001-spring-data-jdbc.md`).
 - Hosting: Cloudflare Workers with static assets (UI, `ui/wrangler.jsonc`), Render with Docker (backend, Eclipse Temurin 25), Cloudflare DNS.
 
 ## Commands

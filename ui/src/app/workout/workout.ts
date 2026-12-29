@@ -112,7 +112,8 @@ export class Workout {
 
   /** The Workout being deleted. Nothing else is changed meanwhile. */
   protected readonly deletingId = signal<number | undefined>(undefined);
-  protected readonly failure = signal('');
+  /** The Workout that could not be deleted. */
+  protected readonly failedId = signal<number | undefined>(undefined);
   protected readonly notice = signal('');
 
   private isOwn(workout: WorkoutSummary) {
@@ -129,7 +130,7 @@ export class Workout {
   }
 
   private open(view: View) {
-    this.failure.set('');
+    this.failedId.set(undefined);
     this.notice.set('');
     this.view.set(view);
   }
@@ -161,7 +162,7 @@ export class Workout {
     if (this.deletingId() !== undefined) return;
     if (!confirm(`Delete the Workout “${name}”? This cannot be undone.`)) return;
 
-    this.failure.set('');
+    this.failedId.set(undefined);
     this.notice.set('');
     this.deletingId.set(id);
     try {
@@ -170,10 +171,23 @@ export class Workout {
     } catch (error) {
       // Already deleted somewhere else is no failure.
       if (isNotFound(error)) this.dropDeleted(id, name);
-      else this.failure.set(`Could not delete “${name}”. Try again.`);
+      else this.showFailure(id);
     } finally {
       this.deletingId.set(undefined);
     }
+  }
+
+  private showFailure(id: number) {
+    this.failedId.set(id);
+    if (this.destroyRef.destroyed) return;
+    // Below the button, so it may be out of view.
+    afterNextRender(
+      {
+        write: () =>
+          this.element.querySelector('[role=alert]')?.scrollIntoView({ block: 'nearest' }),
+      },
+      { injector: this.injector },
+    );
   }
 
   private dropDeleted(id: number, name: string) {

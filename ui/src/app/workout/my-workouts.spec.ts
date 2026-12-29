@@ -25,8 +25,14 @@ describe('My Workouts', () => {
   let page: HTMLElement;
   let backend: HttpTestingController;
   let confirm: ReturnType<typeof vi.spyOn>;
+  let scrolledTo: Element[];
 
   beforeEach(() => {
+    scrolledTo = [];
+    // jsdom has none.
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolledTo.push(this);
+    };
     confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter(routes)],
@@ -268,6 +274,9 @@ describe('My Workouts', () => {
       await press('Delete Legs');
       await fail(backend.expectOne(`${MY_WORKOUTS}/2`));
       expect(alert()).toContain('Could not delete “Legs”.');
+      const shown = page.querySelector('[role=alert]')!;
+      expect(shown.closest('.workout')!.textContent).toContain('Legs');
+      expect(scrolledTo).toEqual([shown]);
       expect(names('My Workouts')).toEqual(['Arms', 'Legs']);
 
       await press('Delete Legs');
@@ -367,6 +376,13 @@ describe('My Workouts', () => {
       await reply(request, { id: 9 });
       expect(names('My Workouts')).toEqual(['Abs (copy)', 'Arms', 'Legs']);
       expect(names('Built-in')).toEqual(['Abs']);
+    });
+
+    it('takes what is typed right after Add Exercise', async () => {
+      await openEditor();
+      button('Add Exercise').click();
+      // No waiting for a render: keys pressed by then would go to the button.
+      expect(document.activeElement).toBe(input('exercise-name-2'));
     });
 
     it('moves Exercises, with the focus staying on the button', async () => {
@@ -498,6 +514,7 @@ describe('My Workouts', () => {
         await settle();
       }
       expect(alert()).toContain('Could not save “Core”. Your entries are still here.');
+      expect(scrolledTo).toEqual([page.querySelector('[role=alert]')]);
       expect(entered()).toEqual([' Core ', [' Plank ', ' 90 ']]);
       expect(warnsOnClose()).toBe(true);
 
@@ -574,6 +591,7 @@ describe('My Workouts', () => {
       expect(confirm).toHaveBeenCalledTimes(1);
       expect(await goHome()).toBe(false);
       expect(confirm).toHaveBeenCalledTimes(2);
+      expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining('will be lost'));
       expect(entered()[1]).toEqual(['Squat', '31']);
 
       confirm.mockReturnValue(true);
@@ -594,7 +612,11 @@ describe('My Workouts', () => {
       await openEditor();
       await click('Save');
       const request = backend.expectOne(`${MY_WORKOUTS}/2`);
+      expect(warnsOnClose()).toBe(true);
       expect(await goHome()).toBe(true);
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('still being saved, and you will not see whether that worked'),
+      );
       if (code === 200) await reply(request);
       else await fail(request, code);
       expect(page.querySelector('app-punsite')).not.toBeNull();
