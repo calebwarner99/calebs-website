@@ -1802,6 +1802,22 @@ describe('Finance Review', () => {
         expect(stepLabels()[6]).toBe('Summary, done');
       });
 
+      it.each([
+        ['was deleted somewhere else', 404],
+        ['has names that the database refuses', 400],
+      ])('says that saving failed when the Review %s', async (_, code) => {
+        await open(newReview(JANUARY));
+        await enter('balance-0', '5');
+        await fail(request('PUT', '/1'), code);
+        await startExport();
+        // Refused content is tried again on export, while a deleted Review is not.
+        for (const put of backend.match(({ method }) => method === 'PUT')) await fail(put, code);
+        await reply(backup());
+        await downloaded();
+        for (const put of backend.match(({ method }) => method === 'PUT')) await fail(put, code);
+        expect(failure()).toBe(`Downloaded “${FILE}”. Your last changes could not be saved.`);
+      });
+
       it('says so when the backend is gone', async () => {
         await open(newReview(JANUARY));
         await startExport();

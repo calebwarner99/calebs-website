@@ -551,7 +551,9 @@ export class Finance implements OnInit {
   private async finishSaving(): Promise<string> {
     const saving = Promise.all([this.autosave.flush(), this.csvChoices.save()]);
     if (!(await within(SAVE_WITHIN_MS, saving))) return 'Your last changes are still being saved.';
-    return this.saved() ? '' : 'Your last changes could not be saved.';
+    // Not whether all is saved by now: what was typed while the choices were being saved is saved in a moment.
+    const failed = this.autosave.problem() || this.csvChoices.failed();
+    return failed ? 'Your last changes could not be saved.' : '';
   }
 
   /** Returns what went wrong, if anything. */
