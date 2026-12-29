@@ -1,32 +1,12 @@
 import { expect, Locator, Page, test } from '@playwright/test';
+import { watchLibraries } from './libraries.js';
 import { generate, LETTER } from './report.js';
 import { pdf } from './sample-files.js';
-
-/**
- * Watches from now on for scripts holding the PDF libraries, told by their code: file names differ
- * with how the dev server bundles. The returned function resolves to the libraries loaded so far.
- */
-function watchPdfLibraries(page: Page) {
-  const scripts: Promise<string>[] = [];
-  page.on('response', (response) => {
-    if (response.request().resourceType() !== 'script') return;
-    scripts.push(response.text());
-  });
-  return async () => {
-    const loaded = await Promise.all(scripts);
-    // Or finding no library would prove nothing.
-    expect(loaded).not.toEqual([]);
-    // Text that only the code of the library itself has.
-    return Object.entries({ pdfmake: 'PDFKit', 'pdf-lib': 'github.com/Hopding/pdf-lib' })
-      .filter(([, text]) => loaded.some((code) => code.includes(text)))
-      .map(([library]) => library);
-  };
-}
 
 const row = (page: Page, name: string) => page.getByRole('group', { name });
 
 test('downloads the Report, keeping everything on the device', async ({ page }) => {
-  const pdfLibraries = watchPdfLibraries(page);
+  const pdfLibraries = watchLibraries(page);
   await page.goto('/vehicle');
   await page.waitForLoadState('networkidle');
   const requests: string[] = [];

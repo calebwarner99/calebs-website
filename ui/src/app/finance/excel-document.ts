@@ -46,12 +46,12 @@ const WIDEST = 60;
 const WIDEST_NOTES = 100;
 
 /** Excel takes "_x0041_" for "A". */
-const escape = (text: string) => text.replaceAll(/_(?=x[\dA-F]{4}_)/gi, '_x005F_');
+const escapeText = (text: string) => text.replaceAll(/_(?=x[\dA-F]{4}_)/gi, '_x005F_');
 
 /** The text in as many parts as it takes for each to fit in a cell. */
 function split(text: string): string[] {
   // Escaping can make text up to twice as long.
-  const limit = escape(text).length === text.length ? MAX_TEXT : Math.floor(MAX_TEXT / 2);
+  const limit = escapeText(text).length === text.length ? MAX_TEXT : Math.floor(MAX_TEXT / 2);
   const parts: string[] = [];
   let start = 0;
   do {
@@ -69,7 +69,7 @@ function text(value: string, bold = false): Cell {
   const isLiteral = /^[=+\-@]/.test(part);
   const kinds = bold ? (['boldLiteral', 'bold'] as const) : (['literal', 'text'] as const);
   return {
-    content: { t: 's', v: escape(part) },
+    content: { t: 's', v: escapeText(part) },
     style: kinds[isLiteral ? 0 : 1],
     width: part.split('\n').reduce((widest, line) => Math.max(widest, line.length), 0),
   };
@@ -211,8 +211,8 @@ function styleXml({ bold, dollars, literal }: Style): string {
   );
 }
 
-const font = (bold: string) =>
-  `<font>${bold}<sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/></font>`;
+const font = (weight: string) =>
+  `<font>${weight}<sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/></font>`;
 
 const STYLES_XML =
   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +

@@ -1,7 +1,10 @@
 import { expect, Page, test } from '@playwright/test';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { read, utils } from 'xlsx';
+import { watchLibraries } from './libraries.js';
 
 const REVIEWS = 'http://localhost:8081/finance/reviews';
+const BACKUPS = 'http://localhost:8081/backups';
 const MAPPINGS = 'http://localhost:8081/finance/csv-mappings';
 
 // The Applet opens the Review that was edited last, whichever test did that. So everything that saves
@@ -532,5 +535,144 @@ test('shows thousands of skipped rows on a phone, without a long wait', async ({
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
   await button(page, 'Show more skipped rows (19798 left)').click();
   await expect(page.getByText('Row 203:')).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+});
+
+/** Exports from Summary, and reads the file as another program would. */
+async function exportReview(page: Page) {
+  const downloading = page.waitForEvent('download');
+  await button(page, 'Export to Excel').click();
+  const download = await downloading;
+  const workbook = read(readFileSync(await download.path()), { cellNF: true, cellStyles: true });
+  return {
+    name: download.suggestedFilename(),
+    workbook,
+    values: (sheet: string): unknown[][] =>
+      utils.sheet_to_json(workbook.Sheets[sheet], { header: 1, blankrows: true }),
+  };
+}
+
+/** As on the device, which is the same machine here. */
+function fileName() {
+  const now = new Date();
+  const [month, day] = [now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0'));
+  return `${now.getFullYear()}-${month}-${day} Finances.xlsx`;
+}
+
+test('exports to Excel, after saving and backing up', async ({ page }) => {
+  const libraries = watchLibraries(page);
+  const sent: string[] = [];
+  await openNew(page);
+  await page.getByLabel('Checking').fill('1234.56');
+  await page.getByLabel('Savings').fill('0.10');
+  await step(page, 'Liabilities').click();
+  await page.getByLabel('Loans').fill('-0.20');
+  await step(page, 'Buckets').click();
+  await page.getByLabel('Actual for Gas').fill('9999999999999.99');
+  await button(page, 'Edit Buckets').click();
+  await target(page, 'Gas').fill('50.05');
+  await nameField(page, 'Merchandise').fill('=1+1');
+  await button(page, 'Done').click();
+  await step(page, 'Checklist').click();
+  await page.getByLabel('Include bank statements').check();
+  await step(page, 'Notes').click();
+  const notes = page.getByRole('textbox', { name: 'Notes' });
+  await notes.fill('Two\nlines ' + '😀'.repeat(20_000));
+  await expect(saved(page)).toBeVisible();
+  expect(await libraries()).toEqual([]);
+
+  page.on('response', (response) => {
+    const { origin } = new URL(response.url());
+    if (origin !== new URL(REVIEWS).origin || response.request().method() === 'OPTIONS') return;
+    sent.push(`${response.request().method()} ${new URL(response.url()).pathname}`);
+  });
+  // Not saved yet when the export starts, once that field is left.
+  await step(page, 'Assets, done').click();
+  await page.getByLabel('Investments').pressSequentially('7');
+  await step(page, 'Summary').click();
+  const { name, workbook, values } = await exportReview(page);
+  await expect(page.getByText(`Downloaded “${fileName()}”.`, { exact: true })).toBeVisible();
+  await expect(step(page, 'Summary, done')).toBeVisible();
+  await expect(saved(page)).toBeVisible();
+  expect(name).toBe(fileName());
+  expect(await libraries()).toEqual(['xlsx', 'jszip']);
+  expect(sent.map((request) => request.replace(/\d+$/, 'id'))).toEqual([
+    'PUT /finance/reviews/id',
+    'POST /backups',
+    'PUT /finance/reviews/id',
+  ]);
+  expect((await stored(page)).steps[6].exported).toBe(true);
+
+  expect(workbook.SheetNames).toEqual([
+    'Net Worth',
+    'Budget',
+    'Checklist',
+    'Notes',
+    'Finance Review',
+  ]);
+  expect(workbook.Workbook!.Sheets!.map(({ Hidden }) => Hidden)).toEqual([0, 0, 0, 0, 1]);
+  expect(values('Net Worth')).toEqual([
+    ['Asset', 'Amount'],
+    ['Checking', 1234.56],
+    ['Savings', 0.1],
+    ['Investments', 7],
+    [],
+    ['Liability', 'Amount'],
+    ['Credit cards'],
+    ['Loans', -0.2],
+    [],
+    ['Net Worth', 1241.86],
+  ]);
+  const netWorth = workbook.Sheets['Net Worth'];
+  expect(netWorth['B10'].f).toBe('ROUND(SUM(B2:B5)-SUM(B7:B9),2)');
+  expect(netWorth['B2'].z).toBe('"$"#,##0');
+  expect(netWorth['B7']).toBeUndefined();
+  expect(values('Budget').slice(2)).toEqual([
+    ['Gas', 50.05, 100.1, 9999999999999.99, 'Over Target'],
+    ['Restaurants'],
+    ['=1+1'],
+  ]);
+  expect(workbook.Sheets['Budget']['A5'].f).toBeUndefined();
+  expect(values('Checklist')).toEqual([
+    ['Checklist'],
+    ['Item', 'Done'],
+    ['Include bank statements', 'Yes'],
+    ['Include credit card purchases', 'No'],
+  ]);
+  const [, ...texts] = values('Notes');
+  expect(texts.map(([title]) => title)).toEqual(['Notes', undefined]);
+  expect(texts.map(([, text]) => text).join('')).toBe('Two\nlines ' + '😀'.repeat(20_000));
+  expect(values('Finance Review').slice(0, 8)).toEqual([
+    ['Format version', 1],
+    ['Review name', 'Review 2026-01 to 2026-02'],
+    ['Start month', '2026-01'],
+    ['End month', '2026-02'],
+    [],
+    ['Order', 'Kind', 'Title'],
+    [1, 'ASSETS', 'Assets'],
+    [2, 'LIABILITIES', 'Liabilities'],
+  ]);
+});
+
+test('exports to Excel also when saving and the backup fail, on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await openNew(page);
+  await page.route(`${REVIEWS}/*`, (route) => route.abort());
+  await page.route(BACKUPS, (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: 'application/problem+json',
+      headers: { 'access-control-allow-origin': '*' },
+      body: JSON.stringify({ detail: 'Sample reason' }),
+    }),
+  );
+  await page.getByLabel('Checking').fill('5');
+  await step(page, 'Summary').click();
+  const { values } = await exportReview(page);
+  expect(values('Net Worth')[1]).toEqual(['Checking', 5]);
+  const warning = page.getByRole('alert').first();
+  await expect(warning).toContainText('Your last changes could not be saved.');
+  await expect(warning).toContainText('The backup failed: Sample reason');
+  await expect(warning).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
 });
