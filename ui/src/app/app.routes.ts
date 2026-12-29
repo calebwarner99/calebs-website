@@ -29,6 +29,7 @@ export const routes: Routes = [
   {
     path: 'finance',
     title: 'Finance Review',
+    canDeactivate: [confirmLeaving],
     loadComponent: () => import('./finance/finance').then((m) => m.Finance),
   },
   { path: '**', redirectTo: '' },

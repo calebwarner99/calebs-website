@@ -1,0 +1,47 @@
+@if (buckets().length) {
+  <!-- The roles are for phones, where the styles stack the cells: some browsers then drop the table's own. -->
+  <table class="table is-fullwidth" role="table">
+    <thead role="rowgroup">
+      <tr role="row">
+        <th role="columnheader" scope="col">Bucket</th>
+        <th role="columnheader" scope="col">Monthly Target</th>
+        <th role="columnheader" scope="col">Target for the Review</th>
+        <th role="columnheader" scope="col">Actual</th>
+        <th role="columnheader" scope="col">Status</th>
+      </tr>
+    </thead>
+    <tbody role="rowgroup">
+      @for (row of rows(); track $index; let i = $index) {
+        <tr role="row">
+          <th role="rowheader" scope="row">{{ row.name }}</th>
+          <td role="cell" data-label="Monthly Target">{{ row.monthlyTarget }}</td>
+          <td role="cell" data-label="Target for the Review">{{ row.reviewTarget }}</td>
+          <td role="cell" data-label="Actual">
+            @if (readonly()) {
+              {{ row.shownActual }}
+            } @else {
+              <app-amount-field
+                [fieldId]="'actual-' + i"
+                [label]="'Actual for ' + row.name"
+                [amount]="row.actual"
+                [invalid]="row.invalid"
+                (changed)="edit(i, $event)"
+              />
+            }
+          </td>
+          <td
+            role="cell"
+            class="status"
+            data-label="Status"
+            [class.is-blank]="!row.status"
+            [class.is-over]="row.status === 'Over Target'"
+          >
+            {{ row.status }}
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+} @else {
+  <p>There are no Buckets.</p>
+}

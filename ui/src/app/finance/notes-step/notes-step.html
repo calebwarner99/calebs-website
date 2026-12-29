@@ -1,0 +1,8 @@
+<textarea
+  #text
+  class="textarea"
+  rows="10"
+  [attr.aria-label]="title()"
+  [value]="notes()"
+  (input)="changed.emit(text.value)"
+></textarea>

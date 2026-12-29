@@ -15,6 +15,10 @@
 @forward 'bulma/sass/elements/icon';
 @forward 'bulma/sass/elements/loader';
 @forward 'bulma/sass/elements/notification';
+// The colors are not in use.
+@forward 'bulma/sass/elements/table' with (
+  $table-colors: ()
+);
 @forward 'bulma/sass/elements/title';
 @forward 'bulma/sass/components/navbar';
 @forward 'bulma/sass/form/file';

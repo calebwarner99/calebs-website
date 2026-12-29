@@ -1,0 +1,70 @@
+@use 'bulma/sass/utilities/mixins';
+
+:host {
+  display: block;
+}
+
+// The Actuals are level with the text beside them.
+td,
+th {
+  vertical-align: middle;
+}
+
+.status.is-over {
+  color: var(--bulma-danger-on-scheme);
+  font-weight: 600;
+}
+
+@include mixins.tablet {
+  app-amount-field {
+    display: block;
+    width: 9rem;
+  }
+}
+
+// Each Bucket becomes a block with a line per amount, as five columns do not fit.
+@include mixins.mobile {
+  table,
+  tbody,
+  tr {
+    display: block;
+  }
+
+  // Still there for screen readers.
+  thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  tr {
+    padding-block: 0.75rem;
+    border-bottom: 1px solid var(--bulma-border);
+  }
+
+  td,
+  th {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+    align-items: center;
+    padding: 0.25rem 0;
+    border: 0;
+  }
+
+  tbody th {
+    display: block;
+  }
+
+  td::before {
+    content: attr(data-label);
+    // Not read out: the column header is.
+    content: attr(data-label) / '';
+  }
+
+  .status.is-blank {
+    display: none;
+  }
+}

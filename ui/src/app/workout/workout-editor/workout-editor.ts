@@ -16,6 +16,7 @@ import {
 import { applyEach, form, readonly, SchemaPath, validate } from '@angular/forms/signals';
 import { firstValueFrom } from 'rxjs';
 import { warnBeforeLeaving } from '../../leave-warning';
+import { isVisibleName } from '../../visible-name';
 import { formatTime, MY_WORKOUTS_URL, WorkoutDetail, WorkoutSummary } from '../workouts';
 import { EntryField } from './entry-field/entry-field';
 
@@ -42,9 +43,8 @@ function secondsIn(text: string): number | undefined {
 }
 
 function mustBeName(field: SchemaPath<string>) {
-  // The same rule as the backend's, for which spaces that take no width are blank too.
   validate(field, ({ value }) =>
-    /[^\p{Z}\p{Cc}\p{Cf}]/u.test(value()) ? undefined : { kind: 'name', message: 'Enter a name.' },
+    isVisibleName(value()) ? undefined : { kind: 'name', message: 'Enter a name.' },
   );
 }
 

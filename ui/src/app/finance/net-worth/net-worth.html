@@ -1,0 +1,8 @@
+<dl>
+  @for (figure of figures(); track figure.label) {
+    <div [class.main]="figure.main">
+      <dt>{{ figure.label }}</dt>
+      <dd>{{ figure.amount }}</dd>
+    </div>
+  }
+</dl>
