@@ -144,6 +144,56 @@ test('Finance Review sends nothing that is entered, and says so', async ({ page 
   expect(requested).toEqual([HEALTH]);
 });
 
+for (const viewport of [
+  { width: 1280, height: 720 },
+  { width: 375, height: 740 },
+]) {
+  test(`Finance Review shows how an import goes in view, ${viewport.width} wide`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await serve(page);
+    await page.goto(SITE + '/finance');
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    await button('Create Review').click();
+    await button('Notes').click();
+    await page.getByRole('textbox', { name: 'Notes' }).fill('Sample line\n'.repeat(300));
+    await button('Summary').click();
+    const downloading = page.waitForEvent('download');
+    await button('Export to Excel').click();
+    const exported = await (await downloading).path();
+
+    /** The reason for refusing a file, which nothing may cover. */
+    const expectRefusal = async (label: string) => {
+      const wrong = { name: 'wrong.pdf', mimeType: '', buffer: Buffer.from('\0') };
+      await page.getByLabel(label).setInputFiles(wrong);
+      const alert = page.getByText('Could not import “wrong.pdf”.');
+      await expect(alert).toBeInViewport({ ratio: 1 });
+      const { y, height } = (await alert.boundingBox())!;
+      const bar = (await page.locator('.save-status').boundingBox())!;
+      expect(y + height).toBeLessThanOrEqual(bar.y);
+    };
+    await button('Buckets').click();
+    await expectRefusal('Choose a CSV');
+    await button('New Review').click();
+    await expectRefusal('Choose an Excel file');
+
+    await page.getByLabel('Choose an Excel file').setInputFiles({
+      name: 'right.xlsx',
+      mimeType: '',
+      buffer: readFileSync(exported),
+    });
+    await expect(button('Accept')).toBeInViewport({ ratio: 1 });
+    await page.getByRole('heading', { name: 'Summary', exact: true }).scrollIntoViewIfNeeded();
+    await expect(button('Go back')).toBeInViewport({ ratio: 1 });
+    await button('Accept').click();
+    await expect(page.getByText('Imported “right.xlsx” as a new Review.')).toBeInViewport({
+      ratio: 1,
+    });
+    await expect(page.getByRole('heading', { name: 'Assets', exact: true })).toBeInViewport();
+  });
+}
+
 test('Workout Timer shows only built-in Workouts and Start, and runs one', async ({ page }) => {
   const requested = await serve(page);
   await page.goto(SITE + '/workout');
