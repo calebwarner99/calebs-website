@@ -61,7 +61,9 @@ function parseXml(xml: string, rootName: string): Element {
 /** Excel writes characters that XML can't hold as "_x000B_". PostgreSQL can't hold the null character. */
 const unescapeText = (text: string) =>
   text
-    .replaceAll(/_x([\dA-F]{4})_/gi, (_, code: string) => String.fromCharCode(parseInt(code, 16)))
+    .replaceAll(/_x([\dA-F]{4})_/gi, (_, code: string) =>
+      String.fromCharCode(Number.parseInt(code, 16)),
+    )
     .replaceAll('\0', '');
 
 /** The text of a string item, which can be in parts that look different. */
@@ -83,7 +85,7 @@ function describeFormat(id: number, code = ''): string | undefined {
   // Excel allows 255 characters.
   const short = code.slice(0, 300);
   // Without text in quotes, characters after a backslash, underscore or asterisk, and colors.
-  const symbols = short.replaceAll(/"[^"]*"|[\\_*].|\[[^\]]*\]/g, '');
+  const symbols = short.replaceAll(/"[^"]*"|[\\_*].|\[[^[\]]*\]/g, '');
   if (isBuiltInDate(id) || /[dmyhs]/i.test(symbols) || /\[[hms]+\]/i.test(short)) {
     return 'a date or time';
   }
