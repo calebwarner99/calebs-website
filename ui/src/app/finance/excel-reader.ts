@@ -1,8 +1,8 @@
 // Only `ReviewExcel` may import this, lazily, as few visitors import a file.
 import { isVisibleName } from '../visible-name';
 import { Amount, parseAmount } from './amounts';
-import { addressOf, Cell, CellRow, CellSheet, isProblem, openWorkbook } from './excel-cells';
-import { FORMAT_VERSION, HEADERS, LABELS, SHEETS, TICKED } from './excel-format';
+import { addressOf, Cell, CellSheet, isProblem, openWorkbook } from './excel-cells';
+import { FORMAT_VERSION, HEADERS, LABELS, MAX_TEXT, SHEETS, TICKED } from './excel-format';
 import { DamagedFile, TooMuchData, Unzip } from './excel-zip';
 import { isMonth } from './months';
 import type { ExcelContents } from './review-excel';
@@ -47,8 +47,12 @@ const shorten = (text: string) => (text.length > 50 ? `${text.slice(0, 50)}…` 
 
 const listed = (words: string[]) => `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
 
+/** As the export writes the total. Excel changes only the cells it refers to, when rows come and go. */
+const hasTotalFormula = (cell: Cell | undefined) => /^ROUND\(-?SUM\(/i.test(cell?.formula ?? '');
+
 /** Where the headers of a table are. */
 interface Table {
+  headers: string[];
   row: number;
   /** In the order of the headers that were looked for. */
   columns: number[];
@@ -79,10 +83,17 @@ class Sheet {
   find(headers: string[], limit = Infinity): Table[] {
     const found: Table[] = [];
     for (const [row, cells] of this.rows) {
-      for (const [first, cell] of cells) {
-        if (found.length === limit || !isLabel(cell, headers[0])) continue;
-        const columns = [first, ...headers.slice(1).map((header) => nearest(cells, header, first))];
-        if (!columns.includes(-1)) found.push({ row, columns });
+      const filled = [...cells];
+      const [names, ...others] = headers.map((header) =>
+        filled.filter(([, cell]) => isLabel(cell, header)).map(([column]) => column),
+      );
+      if (others.some((columns) => !columns.length)) continue;
+      for (const name of names) {
+        if (found.length === limit) break;
+        found.push({ headers, row, columns: [name, ...others.map((one) => nearest(one, name))] });
+        if (found.length > MAX_STEPS) {
+          throw new UnusableFile(`Its sheet “${this.name}” has over ${MAX_STEPS} tables.`);
+        }
       }
     }
     for (const { row, columns } of found) this.end(row, columns);
@@ -96,9 +107,27 @@ class Sheet {
     this.ends.set(row, [...(this.ends.get(row) ?? []), ...columns]);
   }
 
-  /** The last row in which the cell has this text. */
-  lastWith(column: number, text: string): number | undefined {
-    return [...this.rows].filter(([, cells]) => isLabel(cells.get(column), text)).at(-1)?.[0];
+  /** The rows in which the cell of this column fits. */
+  rowsWith(column: number, fits: (cell: Cell | undefined) => boolean): number[] {
+    return [...this.rows].filter(([, cells]) => fits(cells.get(column))).map(([row]) => row);
+  }
+
+  /** The headers that two tables would share, or that no table has though it has one with the same text. */
+  unclearHeaders(): [row: number, column: number][] {
+    const unclear: [number, number][] = [];
+    for (const row of new Set(this.tables.map((table) => table.row))) {
+      const tables = this.tables.filter((table) => table.row === row);
+      const labels = [...new Set(tables.flatMap(({ headers }) => headers))];
+      const claims = new Map<number, number>();
+      for (const column of tables.flatMap(({ columns }) => columns)) {
+        claims.set(column, (claims.get(column) ?? 0) + 1);
+      }
+      for (const [column, cell] of this.rows.get(row)!) {
+        const isHeader = labels.some((label) => isLabel(cell, label));
+        if (isHeader && claims.get(column) !== 1) unclear.push([row, column]);
+      }
+    }
+    return unclear;
   }
 
   /** The rows of the table, up to one in which `isEmpty` is true for all of its cells. */
@@ -118,17 +147,19 @@ class Sheet {
     const columns = new Set(this.tables.flatMap((table) => table.columns));
     return [...this.rows]
       .filter(([row, cells]) => {
-        return !this.used.has(row) && [...columns].some((column) => !isBlank(cells.get(column)));
+        return (
+          !this.used.has(row) &&
+          [...cells].some(([column, cell]) => columns.has(column) && !isBlank(cell))
+        );
       })
       .map(([row]) => row);
   }
 }
 
-/** The column with this header that is the first after the one given, or else the last before it, or -1. */
-function nearest(cells: CellRow, header: string, from: number): number {
-  const columns = [...cells].filter(([, cell]) => isLabel(cell, header)).map(([column]) => column);
+/** The first of the columns after the one given, or else the last before it. */
+function nearest(columns: number[], from: number): number {
   const after = columns.filter((column) => column > from);
-  return after.length ? Math.min(...after) : Math.max(-1, ...columns);
+  return after.length ? Math.min(...after) : Math.max(...columns);
 }
 
 interface TitledTable<T> {
@@ -210,7 +241,7 @@ class ReviewReader {
   /** Reads what is above the table of Steps. */
   private readDetails(sheet: Sheet, column: number, end = Infinity) {
     const row = (label: string) => {
-      const at = sheet.lastWith(column, label);
+      const at = sheet.rowsWith(column, (cell) => isLabel(cell, label)).at(0);
       if (at === undefined || at > end) {
         this.problems.push(`“${sheet.name}” has no row “${label}”.`);
         return undefined;
@@ -264,10 +295,13 @@ class ReviewReader {
     const liabilities = this.findOnly(sheet, HEADERS.liabilities, hasLiabilities);
     const tables = [assets, liabilities].filter((table) => table !== undefined);
     // Someone may have put them beside each other.
-    const lowest = new Map(
-      tables.sort((a, b) => a.row - b.row).map((table) => [table.columns[0], table]),
-    );
-    for (const table of lowest.values()) this.findTotal(sheet, table);
+    for (const column of new Set(tables.map(({ columns }) => columns[0]))) {
+      const below = tables.filter(({ columns }) => columns[0] === column);
+      this.findTotal(
+        sheet,
+        below.sort((a, b) => a.row - b.row),
+      );
+    }
     const read = (table: Table | undefined) =>
       this.readEntries(sheet, table, ([name, amount]): Balance => {
         return {
@@ -283,19 +317,37 @@ class ReviewReader {
     return result;
   }
 
-  /** The total is no entry, also if there is no blank row above it any more. */
-  private findTotal(sheet: Sheet, { row, columns }: Table) {
-    const [name, amount] = columns;
-    const at = sheet.lastWith(name, SHEETS.netWorth);
-    if (at === undefined || at <= row) return;
-    const isAfterBlank = isBlank(sheet.cell(at - 1, name)) && isBlank(sheet.cell(at - 1, amount));
-    if (!isAfterBlank && !sheet.cell(at, amount)?.isFormula) {
-      this.problems.push(
-        `${sheet.place(at, name)} could be the total, or an entry with that name. If it is the total, ` +
-          'leave a blank row above it. If it is an entry, give it another name.',
-      );
+  /**
+   * Finds the total below these tables, which is no entry, also if there is no blank row above it any more. It is
+   * the row named so with the formula of the export, or else the only one named so, if it is after a blank row.
+   */
+  private findTotal(sheet: Sheet, tables: Table[]) {
+    const [first, last] = [tables[0], tables.at(-1)!];
+    const [name, amount] = last.columns;
+    const named = sheet
+      .rowsWith(name, (cell) => isLabel(cell, SHEETS.netWorth))
+      .filter((row) => row > first.row);
+    const certain = named.filter((row) => hasTotalFormula(sheet.cell(row, amount)));
+    if (certain.length === 1) return sheet.end(certain[0], last.columns);
+    const isAfterBlank = (row: number) =>
+      [name, amount].every((column) => isBlank(sheet.cell(row - 1, column)));
+    let possible = certain.length ? certain : named.filter((row) => row > last.row);
+    if (possible.length === 1 && isAfterBlank(possible[0])) {
+      return sheet.end(possible[0], last.columns);
     }
-    sheet.end(at, columns);
+    if (!named.length) {
+      // The total may have another name now.
+      possible = sheet
+        .rowsWith(amount, hasTotalFormula)
+        .filter((row) => row > last.row && !isAfterBlank(row));
+    }
+    for (const row of possible) {
+      this.problems.push(
+        `${sheet.place(row, name)} could be the total, or an entry. Name only the total ` +
+          `“${SHEETS.netWorth}”, and leave a blank row above it.`,
+      );
+      sheet.end(row, last.columns);
+    }
   }
 
   private async readBudget(): Promise<Bucket[]> {
@@ -361,12 +413,22 @@ class ReviewReader {
     }
     const [titleColumn, textColumn] = table.columns;
     const notes: TitledTable<string>[] = [];
+    let isCellFull = false;
     // Text of only spaces or line breaks can be a part of a long one.
     for (const row of sheet.entries(table, (cell) => !cell)) {
       const text = this.readText(sheet, row, textColumn);
       const previous = notes.at(-1);
-      if (previous && !sheet.cell(row, titleColumn)) previous.content += text;
-      else notes.push({ title: this.readName(sheet, row, titleColumn), content: text });
+      if (previous && !sheet.cell(row, titleColumn)) {
+        previous.content += text;
+        if (!isCellFull) {
+          this.notices.push(
+            `${sheet.place(row, textColumn)} goes on with “${shorten(previous.title)}” above it, as it has ` +
+              'no title of its own.',
+          );
+        }
+      } else notes.push({ title: this.readName(sheet, row, titleColumn), content: text });
+      // With text that needs escaping, the export fills only half of a cell. It keeps an emoji together.
+      isCellFull = text.length >= Math.floor(MAX_TEXT / 2) - 1;
     }
     this.noteLeftOver(sheet);
     return notes;
@@ -517,12 +579,13 @@ class ReviewReader {
     if (typeof cell.value !== 'number') {
       return report(`should have an amount, but has ${describe(cell)}.`);
     }
+    const isFormula = cell.formula !== undefined;
     const text = cell.value.toFixed(2);
     const amount = parseAmount(text);
     if (!amount)
       return report('has an amount that is too large. Use at most 13 digits before the cents.');
-    if (!isWholeCents(cell.value, Number(text), cell.isFormula)) {
-      const fix = cell.isFormula ? 'Use ROUND(…, 2) in its formula.' : 'Use at most two decimals.';
+    if (!isWholeCents(cell.value, Number(text), isFormula)) {
+      const fix = isFormula ? 'Use ROUND(…, 2) in its formula.' : 'Use at most two decimals.';
       return report(`has a fraction of a cent: ${cell.value}. ${fix}`);
     }
     return minZero && amount.startsWith('-')
@@ -530,7 +593,14 @@ class ReviewReader {
       : amount;
   }
 
+  /** To be called when the sheet is read. */
   private noteLeftOver(sheet: Sheet) {
+    for (const [row, column] of sheet.unclearHeaders()) {
+      this.problems.push(
+        `${sheet.place(row, column)}: it is not clear which column “${textOf(sheet.cell(row, column)).trim()}” ` +
+          'belongs to. Give columns of your own other headers, and put each amount to the right of its name.',
+      );
+    }
     const rows = sheet.leftOver();
     if (!rows.length) return;
     const shown = rows.slice(0, 5).join(', ') + (rows.length > 5 ? '…' : '');
@@ -559,7 +629,7 @@ function isWholeCents(value: number, rounded: number, isFormula: boolean): boole
 export async function readExcelFile(file: File): Promise<ExcelContents> {
   if (file.size > MAX_MEGABYTES * 1024 * 1024) {
     throw new UnusableFile(
-      `This file is over ${MAX_MEGABYTES} MB. Remove what you added to it, such as pictures.`,
+      `This file is over ${MAX_MEGABYTES} MB. What was added to it, such as pictures, counts too.`,
     );
   }
   let bytes: ArrayBuffer;
@@ -571,12 +641,13 @@ export async function readExcelFile(file: File): Promise<ExcelContents> {
   }
   try {
     const zip = new Unzip(new Uint8Array(bytes), MAX_UNPACKED_MEGABYTES * 1024 * 1024);
-    return await new ReviewReader(await openWorkbook(zip), file.name).read();
+    const sheetNamed = await openWorkbook(zip, MAX_UNPACKED_MEGABYTES * 1024 * 1024);
+    return await new ReviewReader(sheetNamed, file.name).read();
   } catch (error) {
     if (error instanceof TooMuchData) {
       throw new UnusableFile(
         `There is too much in this file: over ${MAX_UNPACKED_MEGABYTES} MB once it is unpacked. ` +
-          'Remove what you added to it.',
+          'What was added to it counts too.',
       );
     }
     if (!(error instanceof DamagedFile)) throw error;

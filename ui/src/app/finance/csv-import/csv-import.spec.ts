@@ -450,8 +450,13 @@ describe('CSV import', () => {
 
     it('takes no more than one', async () => {
       const table = page.querySelector('app-buckets-table')!;
+      const shown: Element[] = [];
+      Element.prototype.scrollIntoView = function (this: Element) {
+        shown.push(this);
+      };
       await drag('drop', table, [csv([HEADERS, '5,Gas']), csv([HEADERS, '6,Gas'])]);
       expect(alert()).toContain('Choose one file at a time.');
+      expect(shown).toEqual([page.querySelector('[role=alert]')]);
     });
 
     it('does not let the browser open one dropped elsewhere, on any screen', async () => {

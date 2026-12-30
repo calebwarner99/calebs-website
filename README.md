@@ -15,7 +15,7 @@ Personal site hosting several applets behind one navbar: Finance Review, Vehicle
 | UI language | TypeScript 6, RxJS 7 |
 | UI look and feel | Bulma, SCSS |
 | UI test and format | Vitest, jsdom, Prettier |
-| Excel (Finance Review) | Export: xlsx, and jszip for bold and wrapped text, loaded only then. Import: no library, as SheetJS reads a formula without a saved result as 0 |
+| Excel (Finance Review) | Export: xlsx, and jszip for bold and wrapped text, loaded only then. Import: no library, as SheetJS has no limit on what a file unpacks to, and changes some line breaks |
 | PDF (Vehicle Report) | pdfmake, and pdf-lib for Attachments, loaded only when a Report is generated. Its fonts, Roboto and Dancing Script, are served by the Site |
 | UI packages | npm 12, Node 26 |
 | Backend starters | Spring Web MVC, Validation, Actuator |
@@ -124,7 +124,7 @@ The Buckets Step imports spending from a CSV. The browser reads the file, which 
 | Amounts | Such as `1234.5`, `$1,234.50`, `-$5`, `$-5` and `($5.00)`, which is negative. A row with anything else is skipped, and listed |
 | Limits | 2 MB, 20,000 rows and 200 different names |
 
-Summary exports the Review to `<today> Finances.xlsx`. The browser makes the file. In local mode it first finishes saving (for at most 5 seconds), then backs up (at most 10), and downloads the file whatever fails, with a warning that says what did. The file holds what is on screen once that is done. For an amount or name that is not valid, it has the last valid one, and the warning says so.
+Summary exports the Review to `<today> Finances.xlsx`. The browser makes the file. In local mode it first finishes saving (for at most 5 seconds), then backs up (at most 10), and downloads the file whatever fails, with a warning that says what did. It also warns if the file could not be imported again, such as when it is over a limit below. The file holds what is on screen once that is done. For an amount or name that is not valid, it has the last valid one, and the warning says so.
 
 | In the file | |
 |---|---|
@@ -139,7 +139,7 @@ Summary exports the Review to `<today> Finances.xlsx`. The browser makes the fil
 | | What the Excel import takes |
 |---|---|
 | Files | `.xlsx` with the current format version, on the hidden sheet |
-| Tables | Found by their headers, wherever they are on their sheet. They end at the first blank row: what is below is listed as not imported. Other columns and sheets are ignored |
+| Tables | Found by their headers, wherever they are on their sheet. They end at the first blank row: what is below is listed as not imported. Other columns and sheets are ignored, unless a column has the same header as one of the table’s. That is an error, as is anything else that could be read in two ways |
 | Sheet names | Must stay as they are. A renamed or deleted sheet, or a missing table, is an error |
 | Amounts | Exact numbers, or the saved result of a formula. Text, dates, percentages and fractions of a cent are errors that name the cell: nothing is rounded |
 | Checklists and Notes | Titles come from their own sheets, so they can be renamed there. A new table or row adds a Step. A missing one is an error |

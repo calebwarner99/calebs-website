@@ -240,6 +240,7 @@ describe('Excel import', () => {
       expect(sections[3]).toContain('Over Target');
       expect(sections[4]).toContain('○ Include bank statements ✓ Include credit card purchases');
       expect(sections[5]).toBe('NotesTwo lines');
+      expect(sections[6]).toBe('SummarySums up the Review, with the Excel export.');
       expect(sections.length).toBe(7);
       expect(requests()).toBe(0);
     });
@@ -541,7 +542,7 @@ describe('Excel import', () => {
     it('ignores other columns, other sheets and what is below a table, and lists the last', async () => {
       const file = await edited((workbook) => {
         editRows(workbook, 'Budget', (rows) => {
-          rows[0][6] = 'Actual';
+          rows[0][6] = 'My Actual';
           rows[1][6] = 'abc';
           rows[20] = ['Total', 5];
           rows[22] = [undefined, undefined, 5];
@@ -764,7 +765,7 @@ describe('Excel import', () => {
     it('a total that could be an entry', async () => {
       const file = await withRows('Net Worth', (rows) => rows.splice(8, 1));
       const [problem] = await problemsOf(file);
-      expect(problem).toContain('“Net Worth” A9 could be the total, or an entry with that name.');
+      expect(problem).toContain('“Net Worth” A9 could be the total, or an entry.');
     });
 
     it('a hidden sheet that was changed by hand', async () => {
@@ -785,6 +786,49 @@ describe('Excel import', () => {
         '“Finance Review” C8 needs a name or title.',
         '“Finance Review” B9 has BUCKETS a second time. Only one such Step is possible.',
       ]);
+    });
+
+    it('a total that is there twice, or has another name', async () => {
+      const formula = 'ROUND(SUM(B2:B5)-SUM(B7:B9),2)';
+      const total = { t: 'n', v: 5, f: formula };
+      const twice = await edited(({ Sheets }) => {
+        utils.sheet_add_aoa(Sheets['Net Worth'], [['Net Worth'], ['Net Worth']], { origin: 'A9' });
+        Sheets['Net Worth']['B9'] = Sheets['Net Worth']['B10'] = total;
+      });
+      expect((await problemsOf(twice)).map((one) => one!.slice(0, 40))).toEqual([
+        '“Net Worth” A9 could be the total, or an',
+        '“Net Worth” A10 could be the total, or a',
+      ]);
+      await click('Go back');
+      const renamed = await edited(({ Sheets }) => {
+        utils.sheet_add_aoa(Sheets['Net Worth'], [['Loan', 5], ['Total']], { origin: 'A9' });
+        Sheets['Net Worth']['B10'] = total;
+      });
+      await choose(renamed);
+      expect(problems()[0]).toContain('“Net Worth” A10 could be the total, or an entry.');
+    });
+
+    it('an Amount that two tables could have, or that is there twice', async () => {
+      const file = await withRows('Net Worth', (rows) => {
+        rows.splice(
+          0,
+          Infinity,
+          ['Amount', 'Asset', 'Amount', 'Liability'],
+          [10, 'Checking', 20, 'Loan'],
+        );
+      });
+      const found = await problemsOf(file);
+      expect(found.length).toBe(2);
+      expect(found[0]).toContain(
+        '“Net Worth” A1: it is not clear which column “Amount” belongs to.',
+      );
+      expect(found[1]).toContain('“Net Worth” C1: it is not clear');
+      await click('Go back');
+      await choose(await withRows('Budget', (rows) => (rows[0][6] = 'Actual')));
+      expect(problems().length).toBe(1);
+      expect(problems()[0]).toContain(
+        '“Budget” G1: it is not clear which column “Actual” belongs to.',
+      );
     });
 
     it('months in the wrong order', async () => {
@@ -881,6 +925,120 @@ describe('Excel import', () => {
       await choose(asFile(await bytesOf(long)));
       expect(alert()).toContain('over 200 Steps');
     });
+  });
+
+  it('tells the total from an entry above it and a row of someone’s own below it', async () => {
+    const file = await edited(({ Sheets }) => {
+      const sheet = Sheets['Net Worth'];
+      utils.sheet_add_aoa(sheet, [['New loan', 5]], { origin: 'A9' });
+      utils.sheet_add_aoa(sheet, [['Net Worth', 999]], { origin: 'A13' });
+      expect(sheet['B10'].f).toContain('ROUND(SUM(');
+    });
+    await open();
+    await choose(file);
+    expect(warning()).toContain('“Net Worth”: what is in row 13 is not part of a table');
+    expect((await accept()).liabilities).toEqual([
+      ...sample().liabilities,
+      { name: 'New loan', amount: '5.00' },
+    ]);
+  });
+
+  it('prefers the sheet with exactly the right name', async () => {
+    const copy = (name: string) =>
+      edited((workbook) => {
+        const sheet = utils.aoa_to_sheet([
+          ['Asset', 'Amount'],
+          ['Copy', 1],
+          [],
+          ['Liability', 'Amount'],
+        ]);
+        utils.book_append_sheet(workbook, sheet, name);
+        workbook.SheetNames.unshift(workbook.SheetNames.pop()!);
+      });
+    expect(await importFile(await copy('Net Worth '))).toEqual(savedForm(sample()));
+    const both = await edited((workbook) => {
+      workbook.Sheets['net worth '] = workbook.Sheets[' Net Worth'] = workbook.Sheets['Net Worth'];
+      workbook.SheetNames.splice(0, 1, 'net worth ', ' Net Worth');
+    });
+    await click('New Review');
+    await choose(both);
+    expect(problems()[0]).toContain('There is no sheet “Net Worth”.');
+  });
+
+  it('says when Notes without a title go on with those above', async () => {
+    const file = await withRows('Notes', (rows) => rows.push([undefined, 'More'], ['New', 'Text']));
+    await open();
+    await choose(file);
+    expect(warning()).toContain(
+      '“Notes” B3 goes on with “Notes” above it, as it has no title of its own.',
+    );
+    const sent = await accept();
+    expect(sent.steps.filter(({ kind }) => kind === 'NOTES').map(({ notes }) => notes)).toEqual([
+      'Two\nlinesMore',
+      'Text',
+    ]);
+  });
+
+  it('claims to have imported only what is saved', async () => {
+    await open();
+    await choose(asFile(await bytesOf(sample())));
+    await click('Accept');
+    const creating = request('POST');
+    expect(page.textContent).not.toContain('Imported “');
+    await fail(creating);
+    expect(alert()).toContain('Couldn’t save');
+    expect(page.textContent).not.toContain('Imported “');
+  });
+
+  it('brings the reason for refusing a file into view', async () => {
+    await open();
+    const shown: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown.push(this);
+    };
+    await choose(asFile('no Excel file'));
+    expect(shown).toEqual([page.querySelector('[role=alert]')]);
+  });
+
+  it('refuses at once what is small but takes long to go through', async () => {
+    const sheet = 'xl/worksheets/sheet3.xml';
+    const cells = (count: number, cell: string) => `<row r="1">${cell.repeat(count)}</row>`;
+    const withData = (data: string) => ({
+      [sheet]: (xml: string) =>
+        xml.replace(/<sheetData>.*<\/sheetData>/, `<sheetData>${data}</sheetData>`),
+    });
+    const inline = (text: string) => `<c t="inlineStr"><is><t>${text}</t></is></c>`;
+    const files = [
+      await rewritten({
+        'xl/sharedStrings.xml': (xml) =>
+          xml.replace(/<si>.*?<\/si>/, `<si><t>${'x'.repeat(1_000_000)}</t></si>`),
+        ...withData('<row><c t="s"><v>0</v></c></row>'.repeat(500)),
+      }),
+      await rewritten(
+        withData(
+          cells(16_000, inline('Item')).replace('</row>', '') +
+            inline('Done').repeat(16_000) +
+            '</row>',
+        ),
+      ),
+      await rewritten(withData(cells(8000, inline('Item') + inline('Done')))),
+      await rewritten(withData('<row><c r="XFE1"><v>1</v></c></row>')),
+      await rewritten(withData('<row><c t="inlineStr"><v>12</v></c></row>')),
+      await rewritten(withData('<row r="1"><c><v>1</v></c></row>'.repeat(2))),
+    ];
+    const reasons = [
+      'over 10 MB',
+      'not an Excel file',
+      'over 200 tables',
+      ...Array(3).fill('not an Excel file'),
+    ];
+    await open();
+    for (const [i, file] of files.entries()) {
+      const start = performance.now();
+      await choose(file);
+      expect(alert(), String(i)).toContain(reasons[i]);
+      expect(performance.now() - start, String(i)).toBeLessThan(5000);
+    }
   });
 
   it('ignores an enormous sheet that was added', async () => {

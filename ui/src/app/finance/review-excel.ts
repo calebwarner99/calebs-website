@@ -6,6 +6,8 @@ export interface ReviewFile {
   file: Blob;
   /** Whether a name was cut off, as Excel can't hold all of it. */
   isCut: boolean;
+  /** Why the file can't be imported again, if so. */
+  importProblem?: string;
 }
 
 /** What an Excel file has. The messages are for the visitor. */
@@ -27,7 +29,19 @@ export class ReviewExcel {
   /** Returns what creates the file. Loading can take a while, in which the Review may still change. */
   async load(): Promise<(review: Review) => Promise<ReviewFile>> {
     const { createExcelFile } = await import('./excel-document');
-    return createExcelFile;
+    return async (review) => {
+      const created = await createExcelFile(review);
+      return { ...created, importProblem: await this.importProblemOf(created.file) };
+    };
+  }
+
+  /** Tries it, as someone may rely on the file to get the Review back. */
+  private async importProblemOf(file: Blob): Promise<string | undefined> {
+    try {
+      return (await this.read(new File([file], ''))).problems[0];
+    } catch (error) {
+      return (error as Error).message;
+    }
   }
 
   /** Throws UnusableFile. */

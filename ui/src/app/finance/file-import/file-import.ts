@@ -1,4 +1,14 @@
-import { Component, DestroyRef, inject, input, output, signal } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  DestroyRef,
+  ElementRef,
+  inject,
+  Injector,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import { UnusableFile } from '../unusable-file';
 
 /** Reads a file that is chosen here, or given to `open` when it is dropped elsewhere. */
@@ -9,6 +19,8 @@ import { UnusableFile } from '../unusable-file';
 })
 export class FileImport<T> {
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   readonly title = input.required<string>();
   readonly fieldId = input.required<string>();
@@ -43,9 +55,16 @@ export class FileImport<T> {
       if (isLatest()) this.read.emit(contents);
     } catch (error) {
       if (!(error instanceof UnusableFile)) throw error;
-      if (isLatest()) this.problem.set(`Could not import “${files[0].name}”. ${error.message}`);
+      if (isLatest()) this.fail(`Could not import “${files[0].name}”. ${error.message}`);
     } finally {
       if (isLatest()) this.reading.set(false);
     }
+  }
+
+  private fail(message: string) {
+    this.problem.set(message);
+    const show = () =>
+      this.element.querySelector('[role=alert]')?.scrollIntoView({ block: 'nearest' });
+    afterNextRender({ write: show }, { injector: this.injector });
   }
 }

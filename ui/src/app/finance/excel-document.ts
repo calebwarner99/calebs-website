@@ -241,7 +241,7 @@ function addStyles(sheetXml: string, { rows }: Sheet): string {
 }
 
 /** Creates the file that `excel-format.ts` describes. */
-export async function createExcelFile(review: Review): Promise<ReviewFile> {
+export async function createExcelFile(review: Review): Promise<Omit<ReviewFile, 'importProblem'>> {
   const sheets = sheetsOf(review);
   // Shared strings, as text elsewhere in the file loses the spaces around it.
   const plain = write(toWorkbook(sheets), { bookType: 'xlsx', bookSST: true, type: 'array' });

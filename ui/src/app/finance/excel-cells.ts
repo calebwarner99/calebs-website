@@ -1,14 +1,18 @@
-import { DamagedFile, Unzip } from './excel-zip';
+import { DamagedFile, TooMuchData, Unzip } from './excel-zip';
 
 /**
- * Reads the cells of an Excel file as they are saved in it. Not with SheetJS, which reads a formula without a
- * saved result as 0 or as a blank cell, and has no limit on what comes out of the file.
+ * Reads the cells of an Excel file as they are saved in it. Not with SheetJS, which has no limit on what comes
+ * out of the file, and makes a line break of "\r\n" into one of "\n".
  */
+
+/** As many as Excel has. */
+const MAX_COLUMN = 16_384;
 
 export interface Cell {
   /** A problem is what it has that is no text or number, such as "the error #REF!". */
   value: string | number | { problem: string };
-  isFormula: boolean;
+  /** If it has one. It can be empty, as when Excel saves it only with another cell. */
+  formula?: string;
 }
 
 /** Cells by their column, from 1. A cell without a value, or with empty text, is missing. */
@@ -87,7 +91,8 @@ function describeFormat(id: number, code = ''): string | undefined {
 }
 
 interface Shared {
-  strings: Element[];
+  /** The text that a cell has only the number of. */
+  textAt: (index: number) => string;
   /** For each cell style, what its numbers are if they are not ordinary ones. */
   formats: (string | undefined)[];
 }
@@ -105,11 +110,14 @@ function readFormats(styles: Element): Shared['formats'] {
   });
 }
 
-function valueOf(cell: Element, { strings, formats }: Shared): Cell['value'] | undefined {
+function valueOf(cell: Element, { textAt, formats }: Shared): Cell['value'] | undefined {
   const type = cell.getAttribute('t') ?? 'n';
   const inline = childOf(cell, 'is');
-  if (type === 'inlineStr') return inline && textOf(inline);
   const result = childOf(cell, 'v');
+  if (type === 'inlineStr') {
+    if (result) throw new DamagedFile('A cell has its text in the wrong place');
+    return inline && textOf(inline);
+  }
   const saved = result?.textContent ?? '';
   // The result of a formula can also be empty text.
   const isEmptyText = result && type === 'str';
@@ -118,11 +126,8 @@ function valueOf(cell: Element, { strings, formats }: Shared): Cell['value'] | u
   }
   if (!saved) return undefined;
   switch (type) {
-    case 's': {
-      const item = strings[Number(saved)];
-      if (!item) throw new DamagedFile('A text is missing');
-      return textOf(item);
-    }
+    case 's':
+      return textAt(Number(saved));
     case 'str':
       return unescapeText(saved);
     case 'b':
@@ -140,25 +145,45 @@ function valueOf(cell: Element, { strings, formats }: Shared): Cell['value'] | u
   }
 }
 
-function readCells(worksheet: Element, shared: Shared): CellSheet {
-  const rows: [number, CellRow][] = [];
+/** Unpacks each text once, however many cells have it. */
+function sharedTexts(items: Element[]): Shared['textAt'] {
+  const texts = new Map<number, string>();
+  return (index) => {
+    const known = texts.get(index);
+    if (known !== undefined) return known;
+    if (!items[index]) throw new DamagedFile('A text is missing');
+    const text = textOf(items[index]);
+    texts.set(index, text);
+    return text;
+  };
+}
+
+function readCells(
+  worksheet: Element,
+  shared: Shared,
+  count: (characters: number) => void,
+): CellSheet {
+  const rows: CellSheet = new Map();
   let row = 0;
   for (const rowElement of childrenOf(childOf(worksheet, 'sheetData') ?? worksheet, 'row')) {
     row = Number(rowElement.getAttribute('r') ?? row + 1);
     if (!Number.isInteger(row)) throw new DamagedFile('A row has no number');
+    if (rows.has(row)) throw new DamagedFile(`Row ${row} is there twice`);
     const cells: CellRow = new Map();
     let column = 0;
     for (const cell of childrenOf(rowElement, 'c')) {
       const address = cell.getAttribute('r');
       column = address ? positionOf(address).column : column + 1;
+      if (column > MAX_COLUMN) throw new DamagedFile('There are too many columns');
+      if (cells.has(column)) throw new DamagedFile('A cell is there twice');
       const value = valueOf(cell, shared);
-      if (value !== undefined && value !== '') {
-        cells.set(column, { value, isFormula: !!childOf(cell, 'f') });
-      }
+      if (value === undefined || value === '') continue;
+      if (typeof value === 'string') count(value.length);
+      cells.set(column, { value, formula: childOf(cell, 'f')?.textContent });
     }
-    if (cells.size) rows.push([row, cells]);
+    if (cells.size) rows.set(row, cells);
   }
-  return new Map(rows.sort(([a], [b]) => a - b));
+  return new Map([...rows].sort(([a], [b]) => a - b));
 }
 
 interface Relation {
@@ -188,9 +213,24 @@ function resolvePath(folder: string, target: string): string {
   return parts.join('/');
 }
 
-/** Opens an Excel file, to read only those sheets that are asked for, by name in any case. */
+/** The sheet with exactly this name, or else the only one with it in another case or with spaces around it. */
+function findSheet(sheets: Element[], name: string): Element | undefined {
+  const nameOf = (sheet: Element) => sheet.getAttribute('name') ?? '';
+  const exact = sheets.find((sheet) => nameOf(sheet) === name);
+  if (exact) return exact;
+  const similar = sheets.filter(
+    (sheet) => nameOf(sheet).trim().toLowerCase() === name.toLowerCase(),
+  );
+  return similar.length === 1 ? similar[0] : undefined;
+}
+
+/**
+ * Opens an Excel file, to read only those sheets that are asked for. Many cells can share one long text, so
+ * their characters are limited too. Throws DamagedFile and TooMuchData.
+ */
 export async function openWorkbook(
   zip: Unzip,
+  charactersLeft: number,
 ): Promise<(name: string) => Promise<CellSheet | undefined>> {
   const top = await relationsOf(zip, '');
   const path = top.find(({ type }) => type === 'officeDocument')?.path;
@@ -206,18 +246,20 @@ export async function openWorkbook(
   const strings = await parse('sharedStrings', 'sst');
   const styles = await parse('styles', 'styleSheet');
   const shared: Shared = {
-    strings: strings ? childrenOf(strings, 'si') : [],
+    textAt: sharedTexts(strings ? childrenOf(strings, 'si') : []),
     formats: styles ? readFormats(styles) : [],
+  };
+  const count = (characters: number) => {
+    charactersLeft -= characters;
+    if (charactersLeft < 0) throw new TooMuchData('Too much text');
   };
   const sheets = childrenOf(childOf(workbook, 'sheets') ?? workbook, 'sheet');
   return async (name) => {
-    const sheet = sheets.find(
-      (one) => one.getAttribute('name')?.trim().toLowerCase() === name.toLowerCase(),
-    );
+    const sheet = findSheet(sheets, name);
     if (!sheet) return undefined;
     const id = [...sheet.attributes].find(({ localName, prefix }) => prefix && localName === 'id');
     const relation = relations.find((one) => one.id === id?.value);
     if (!relation) throw new DamagedFile(`The sheet ${name} is missing`);
-    return readCells(parseXml(await zip.text(relation.path), 'worksheet'), shared);
+    return readCells(parseXml(await zip.text(relation.path), 'worksheet'), shared, count);
   };
 }

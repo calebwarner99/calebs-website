@@ -35,6 +35,9 @@
           }
         </ul>
       }
+      @case ('SUMMARY') {
+        <p>Sums up the Review, with the Excel export.</p>
+      }
       @case ('NOTES') {
         <p class="notes">{{ step.notes.trim() ? step.notes : '—' }}</p>
       }

@@ -141,9 +141,9 @@ export class Finance implements OnInit {
   private latestSwitch = 0;
   protected readonly failure = signal('');
   protected readonly notice = signal('');
-  private readonly downloaded = signal('');
+  private readonly fileOutcome = signal('');
   protected readonly exportStatus = computed(() =>
-    this.busy() === 'export' ? 'Exporting…' : this.downloaded(),
+    this.busy() === 'export' ? 'Exporting…' : this.fileOutcome(),
   );
 
   /** The newest months first. A Review that was never saved has no id. */
@@ -302,7 +302,7 @@ export class Finance implements OnInit {
   protected goTo(index: number) {
     if (index < 0 || index >= this.steps().length) return;
     this.notice.set('');
-    this.downloaded.set('');
+    this.fileOutcome.set('');
     this.show(index);
     this.focusNow('#step-title');
     const [list, title] = ['ol', '#step-title'].map((one) => this.element.querySelector(one)!);
@@ -485,8 +485,12 @@ export class Finance implements OnInit {
 
   protected async acceptExcel({ fileName, review }: ExcelContents) {
     if (this.busy()) return;
-    if (await this.openAsNew(async () => review)) {
-      this.notice.set(`Imported “${fileName}” as a new Review.`);
+    if (!(await this.openAsNew(async () => review))) return;
+    const opened = this.stepKey();
+    const saved = await this.autosave.flush();
+    // The visitor may be somewhere else by now.
+    if (saved && opened === this.stepKey() && !this.form()) {
+      this.fileOutcome.set(`Imported “${fileName}” as a new Review.`);
     }
   }
 
@@ -565,7 +569,7 @@ export class Finance implements OnInit {
       problems.push(await this.finishSaving(), await this.backUp());
       const createFile = await this.excel.load();
       const invalid = this.invalid();
-      const { file, isCut } = await createFile(savedForm(this.review()!));
+      const { file, isCut, importProblem } = await createFile(savedForm(this.review()!));
       if (this.destroyRef.destroyed) return;
       const name = `${today()} Finances.xlsx`;
       download(file, name);
@@ -575,9 +579,10 @@ export class Finance implements OnInit {
       }
       if (invalid) problems.push(`Not valid: ${invalid}. ${INSTEAD_OF_INVALID}`);
       if (isCut) problems.push('A name is too long for Excel, and is cut off in the file.');
+      if (importProblem) problems.push(`This file can’t be imported here again: ${importProblem}`);
       const done = `Downloaded “${name}”.`;
       if (problems.some((problem) => problem)) this.failExport(done, problems);
-      else this.downloaded.set(done);
+      else this.fileOutcome.set(done);
     } catch (error) {
       console.error(error);
       this.failExport('Could not create the Excel file. Try again.', problems);
@@ -621,7 +626,7 @@ export class Finance implements OnInit {
   private clearMessages() {
     this.failure.set('');
     this.notice.set('');
-    this.downloaded.set('');
+    this.fileOutcome.set('');
   }
 
   private fail(message: string) {

@@ -8,6 +8,15 @@ h2:focus {
   outline: none;
 }
 
+// Always within reach, however long the Review is.
+.buttons {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: 0.5rem;
+  background-color: var(--bulma-scheme-main);
+}
+
 ul {
   list-style: disc;
   padding-inline-start: 1.25rem;
