@@ -16,7 +16,7 @@ const MAX_STEPS = 200;
 const MAX_ENTRIES = 2000;
 /** PostgreSQL can't make sure that a longer name is there only once. */
 const MAX_BUCKET_NAME_BYTES = 2600;
-/** Problems beyond this are only counted. */
+/** Problems beyond this are only counted, and so are notices. */
 const MAX_PROBLEMS = 50;
 
 const KINDS: StepKind[] = [
@@ -203,7 +203,8 @@ class ReviewReader {
       review: { ...details, steps, ...balances, buckets },
       problems: this.problems.slice(0, MAX_PROBLEMS),
       moreProblems: Math.max(0, this.problems.length - MAX_PROBLEMS),
-      notices: this.notices,
+      notices: this.notices.slice(0, MAX_PROBLEMS),
+      moreNotices: Math.max(0, this.notices.length - MAX_PROBLEMS),
     };
   }
 
@@ -280,8 +281,8 @@ class ReviewReader {
       else if (!isRepeatable(kind) && steps.some((step) => step.kind === kind)) {
         this.problems.push(`${place} has ${kind} a second time. Only one such Step is possible.`);
       } else steps.push(emptyStep(kind, title));
+      this.requireFewSteps(steps.length);
     }
-    this.requireFewSteps(steps.length);
     return steps;
   }
 
@@ -320,31 +321,32 @@ class ReviewReader {
   /**
    * Finds the total below these tables, which is no entry, also if there is no blank row above it any more. It is
    * the row named so with the formula of the export, or else the only one named so, if it is after a blank row.
+   * An entry can have the same name or formula, and the total may have been renamed, so anything else is unclear.
    */
   private findTotal(sheet: Sheet, tables: Table[]) {
     const [first, last] = [tables[0], tables.at(-1)!];
     const [name, amount] = last.columns;
-    const named = sheet
-      .rowsWith(name, (cell) => isLabel(cell, SHEETS.netWorth))
-      .filter((row) => row > first.row);
-    const certain = named.filter((row) => hasTotalFormula(sheet.cell(row, amount)));
-    if (certain.length === 1) return sheet.end(certain[0], last.columns);
+    const isNamed = (cell: Cell | undefined) => isLabel(cell, SHEETS.netWorth);
+    const calculated = sheet.rowsWith(amount, hasTotalFormula).filter((row) => row > first.row);
+    const certain = calculated.filter((row) => isNamed(sheet.cell(row, name)));
     const isAfterBlank = (row: number) =>
       [name, amount].every((column) => isBlank(sheet.cell(row - 1, column)));
-    let possible = certain.length ? certain : named.filter((row) => row > last.row);
-    if (possible.length === 1 && isAfterBlank(possible[0])) {
-      return sheet.end(possible[0], last.columns);
+    const isLowest = (row: number) => row > last.row && row === calculated.at(-1);
+    if (certain.length === 1 && (isAfterBlank(certain[0]) || isLowest(certain[0]))) {
+      return sheet.end(certain[0], last.columns);
     }
-    if (!named.length) {
-      // The total may have another name now.
-      possible = sheet
-        .rowsWith(amount, hasTotalFormula)
-        .filter((row) => row > last.row && !isAfterBlank(row));
+    const below = sheet.rowsWith(name, isNamed).filter((row) => row > last.row);
+    // Below a blank row, it is no entry anyway.
+    const renamed = calculated.filter(
+      (row) => !isNamed(sheet.cell(row, name)) && !isAfterBlank(row),
+    );
+    if (!certain.length && !renamed.length && below.length === 1 && isAfterBlank(below[0])) {
+      return sheet.end(below[0], last.columns);
     }
-    for (const row of possible) {
+    for (const row of new Set([...(certain.length ? certain : below), ...renamed])) {
       this.problems.push(
         `${sheet.place(row, name)} could be the total, or an entry. Name only the total ` +
-          `“${SHEETS.netWorth}”, and leave a blank row above it.`,
+          `“${SHEETS.netWorth}”, with the formula it was exported with and a blank row above it.`,
       );
       sheet.end(row, last.columns);
     }

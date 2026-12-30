@@ -808,6 +808,46 @@ describe('Excel import', () => {
       expect(problems()[0]).toContain('“Net Worth” A10 could be the total, or an entry.');
     });
 
+    it('an entry with the name or formula of the total, when the total was renamed', async () => {
+      const total = { t: 'n', v: 7, f: 'ROUND(SUM(B2:B5)-SUM(B7:B9),2)' };
+      const place = (row: number) => `“Net Worth” A${row} could be the total, or an entry.`;
+      const change = (cells: Record<string, object | string>) =>
+        edited(({ Sheets }) => {
+          for (const [address, cell] of Object.entries(cells)) {
+            const content = typeof cell === 'string' ? { t: 's', v: cell } : cell;
+            Sheets['Net Worth'][address] = content as never;
+          }
+          Sheets['Net Worth']['!ref'] = 'A1:B20';
+        });
+      const cases: { cells: Record<string, object | string>; rows: number[] }[] = [
+        // An Asset with the name of the total.
+        { cells: { A2: 'Net Worth', A9: 'Loan', A10: 'Total', B10: total }, rows: [10] },
+        // The same, also with such a formula.
+        {
+          cells: { A3: 'Net Worth', B3: total, A9: 'Loan', A10: 'Total', B10: total },
+          rows: [3, 10],
+        },
+        // A Liability like that.
+        { cells: { A9: 'Net Worth', B9: total, A10: 'Total', B10: total }, rows: [9, 10] },
+        // A row of someone's own below a blank row.
+        {
+          cells: { A9: 'Loan', A10: 'Total', B10: total, A13: 'Net Worth', B13: { t: 'n', v: 9 } },
+          rows: [13, 10],
+        },
+      ];
+      await open();
+      for (const { cells, rows } of cases) {
+        await choose(await change(cells));
+        expect(problems().map((one) => one!.split(' Name only')[0])).toEqual(rows.map(place));
+        await click('Go back');
+      }
+      // With the total as it was, an entry can have any formula.
+      await choose(await change({ B2: total, A9: 'Loan', B9: total }));
+      const { assets, liabilities } = await accept();
+      expect(assets[0]).toEqual({ name: 'Checking', amount: '7.00' });
+      expect(liabilities.at(-1)).toEqual({ name: 'Loan', amount: '7.00' });
+    });
+
     it('an Amount that two tables could have, or that is there twice', async () => {
       const file = await withRows('Net Worth', (rows) => {
         rows.splice(
@@ -977,6 +1017,33 @@ describe('Excel import', () => {
       'Two\nlinesMore',
       'Text',
     ]);
+  });
+
+  it('shows the first of many notices', async () => {
+    const file = await withRows('Notes', (rows) => {
+      for (let i = 0; i < 60; i++) rows.push([undefined, 'More']);
+    });
+    await open();
+    await choose(file);
+    const notices = page.querySelectorAll('app-excel-preview .is-warning p');
+    expect(notices.length).toBe(51);
+    expect(textOf(notices[50])).toBe('And 10 more.');
+    expect((await accept()).steps[5].notes).toBe('Two\nlines' + 'More'.repeat(60));
+  });
+
+  it('refuses many thousands of Steps at once', async () => {
+    const rows = ['CHECKLIST', 'SUMMARY'].map((kind) =>
+      `<row><c/><c t="str"><v>${kind}</v></c><c t="str"><v>A</v></c></row>`.repeat(50_000),
+    );
+    const file = await rewritten({
+      'xl/worksheets/sheet5.xml': (xml) =>
+        xml.replace('</sheetData>', `${rows.join('')}</sheetData>`),
+    });
+    await open();
+    const start = performance.now();
+    await choose(file);
+    expect(alert()).toContain('over 200 Steps');
+    expect(performance.now() - start).toBeLessThan(5000);
   });
 
   it('claims to have imported only what is saved', async () => {

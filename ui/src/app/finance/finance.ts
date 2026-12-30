@@ -579,7 +579,7 @@ export class Finance implements OnInit {
       }
       if (invalid) problems.push(`Not valid: ${invalid}. ${INSTEAD_OF_INVALID}`);
       if (isCut) problems.push('A name is too long for Excel, and is cut off in the file.');
-      if (importProblem) problems.push(`This file can’t be imported here again: ${importProblem}`);
+      if (importProblem) problems.push(importProblem);
       const done = `Downloaded “${name}”.`;
       if (problems.some((problem) => problem)) this.failExport(done, problems);
       else this.fileOutcome.set(done);

@@ -40,6 +40,9 @@
       @for (notice of contents().notices; track $index) {
         <p>{{ notice }}</p>
       }
+      @if (contents().moreNotices; as count) {
+        <p>And {{ count }} more.</p>
+      }
     </div>
   }
   <dl class="block">

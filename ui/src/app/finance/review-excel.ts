@@ -6,7 +6,7 @@ export interface ReviewFile {
   file: Blob;
   /** Whether a name was cut off, as Excel can't hold all of it. */
   isCut: boolean;
-  /** Why the file can't be imported again, if so. */
+  /** What to tell the visitor if the file can't be imported again, or if that is not known. */
   importProblem?: string;
 }
 
@@ -21,6 +21,8 @@ export interface ExcelContents {
   moreProblems: number;
   /** What is in the file, but not in the Review. */
   notices: string[];
+  /** How many notices there are besides those. */
+  moreNotices: number;
 }
 
 /** Turns a Review into an Excel file, and back. The code for that is large, so it loads on first use. */
@@ -37,11 +39,18 @@ export class ReviewExcel {
 
   /** Tries it, as someone may rely on the file to get the Review back. */
   private async importProblemOf(file: Blob): Promise<string | undefined> {
+    let problem: string | undefined;
     try {
-      return (await this.read(new File([file], ''))).problems[0];
+      const { readExcelFile } = await import('./excel-reader');
+      [problem] = (await readExcelFile(new File([file], ''))).problems;
     } catch (error) {
-      return (error as Error).message;
+      if (!(error instanceof UnusableFile)) {
+        console.error(error);
+        return 'It could not be checked whether this file can be imported here again.';
+      }
+      problem = error.message;
     }
+    return problem && `This file can’t be imported here again: ${problem}`;
   }
 
   /** Throws UnusableFile. */

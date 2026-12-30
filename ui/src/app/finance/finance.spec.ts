@@ -2165,6 +2165,17 @@ describe('Finance Review', () => {
         );
       });
 
+      it('says so when it could not check that the file can be imported again', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.stubGlobal('DecompressionStream', undefined);
+        const { values } = await exportFile(newReview(JANUARY));
+        vi.unstubAllGlobals();
+        expect(values('Net Worth')[0]).toEqual(['Asset', 'Amount']);
+        expect(failure()).toBe(
+          `Downloaded “${FILE}”. It could not be checked whether this file can be imported here again.`,
+        );
+      });
+
       it('says that a name too long for Excel is cut off', async () => {
         const review = newReview(JANUARY);
         review.assets[0].name = 'x'.repeat(40_000);
