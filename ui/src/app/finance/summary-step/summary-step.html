@@ -7,35 +7,7 @@
 >
   Export to Excel
 </button>
-@for (step of steps(); track step.key) {
-  <section class="block" [attr.aria-labelledby]="'summary-step-' + step.key">
-    <h3 class="title is-5" [id]="'summary-step-' + step.key">{{ step.title }}</h3>
-    @switch (step.kind) {
-      @case ('NET_WORTH') {
-        <app-net-worth [review]="review()" />
-      }
-      @case ('BUCKETS') {
-        <app-buckets-table [readonly]="true" [buckets]="review().buckets" [months]="review()" />
-      }
-      @case ('CHECKLIST') {
-        <ul>
-          @for (item of step.items; track item.key) {
-            <li>
-              <span role="img" [attr.aria-label]="item.ticked ? 'Ticked' : 'Not ticked'">{{
-                item.ticked ? '✓' : '○'
-              }}</span>
-              {{ item.name }}
-            </li>
-          } @empty {
-            <li>—</li>
-          }
-        </ul>
-      }
-      @case ('NOTES') {
-        <p class="notes">{{ step.notes.trim() ? step.notes : '—' }}</p>
-      }
-    }
-  </section>
-} @empty {
+<app-review-overview [review]="review()" [steps]="steps()" />
+@if (!steps().length) {
   <p>This Review has no other Steps to sum up.</p>
 }

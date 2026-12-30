@@ -15,7 +15,7 @@ Personal site hosting several applets behind one navbar: Finance Review, Vehicle
 | UI language | TypeScript 6, RxJS 7 |
 | UI look and feel | Bulma, SCSS |
 | UI test and format | Vitest, jsdom, Prettier |
-| Excel (Finance Review) | xlsx, and jszip for bold and wrapped text, loaded only on export |
+| Excel (Finance Review) | Export: xlsx, and jszip for bold and wrapped text, loaded only then. Import: no library, as SheetJS has no limit on what a file unpacks to, and changes some line breaks |
 | PDF (Vehicle Report) | pdfmake, and pdf-lib for Attachments, loaded only when a Report is generated. Its fonts, Roboto and Dancing Script, are served by the Site |
 | UI packages | npm 12, Node 26 |
 | Backend starters | Spring Web MVC, Validation, Actuator |
@@ -124,7 +124,7 @@ The Buckets Step imports spending from a CSV. The browser reads the file, which 
 | Amounts | Such as `1234.5`, `$1,234.50`, `-$5`, `$-5` and `($5.00)`, which is negative. A row with anything else is skipped, and listed |
 | Limits | 2 MB, 20,000 rows and 200 different names |
 
-Summary exports the Review to `<today> Finances.xlsx`. The browser makes the file. In local mode it first finishes saving (for at most 5 seconds), then backs up (at most 10), and downloads the file whatever fails, with a warning that says what did. The file holds what is on screen once that is done. For an amount or name that is not valid, it has the last valid one, and the warning says so.
+Summary exports the Review to `<today> Finances.xlsx`. The browser makes the file. In local mode it first finishes saving (for at most 5 seconds), then backs up (at most 10), and downloads the file whatever fails, with a warning that says what did. It also warns if the file could not be imported again, such as when it is over a limit below. The file holds what is on screen once that is done. For an amount or name that is not valid, it has the last valid one, and the warning says so.
 
 | In the file | |
 |---|---|
@@ -133,6 +133,17 @@ Summary exports the Review to `<today> Finances.xlsx`. The browser makes the fil
 | Long Notes | Go on in the next row after 32,767 characters, the most that fits in a cell. A name that long is cut off, with a warning |
 
 `ui/src/app/finance/excel-format.ts` describes the layout. Any change to it needs a new format version there.
+
+**New Review** also imports an exported file, which may have been changed in Excel since. The browser reads it, and shows a preview. Accept creates a new Review, and only that is sent, in local mode. The file is never sent, and no other Review changes.
+
+| | What the Excel import takes |
+|---|---|
+| Files | `.xlsx` with the current format version, on the hidden sheet |
+| Tables | Found by their headers, wherever they are on their sheet. They end at the first blank row: what is below is listed as not imported. Other columns and sheets are ignored, unless a column has the same header as one of the table’s. That is an error, as is anything else that could be read in two ways |
+| Sheet names | Must stay as they are. A renamed or deleted sheet, or a missing table, is an error |
+| Amounts | Exact numbers, or the saved result of a formula. Text, dates, percentages and fractions of a cent are errors that name the cell: nothing is rounded |
+| Checklists and Notes | Titles come from their own sheets, so they can be renamed there. A new table or row adds a Step. A missing one is an error |
+| Limits | 5 MB, 10 MB of the sheets it needs once unpacked, 200 Steps, and 2,000 Assets, Liabilities, Buckets and Checklist items |
 
 ### Backups
 
@@ -191,7 +202,7 @@ To get back a single deleted or broken Review, without losing what changed since
 1. Restore a backup from when the Review was still right. **Note the name of the `_before-restore` file that it prints**: that is your current data.
 2. Start the Site, open the Review and export it to Excel.
 3. Stop the Site and restore the `_before-restore` file from step 1. Do not just take the newest backup: starting the Site and exporting in step 2 made newer ones, of the old data.
-4. Start the Site and import the Excel file.
+4. Start the Site, press New Review and import the Excel file there.
 
 #### Try it without real data
 

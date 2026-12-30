@@ -12,7 +12,7 @@ Use the terms in the glossary, and notify the user if you suspect they use the w
 - UI look and feel: Bulma. Use it for layout and components; no other CSS framework.
 - Bulma Sass: `@use`/`@forward` only the parts in use (see `README.md`); do not import `bulma.min.css`.
 - PDF (Vehicle Report): `pdfmake`, loaded only when a Report is generated. Only `vehicle/report-pdf.ts` may import `report-document.ts`, lazily.
-- Excel (Finance Review): `xlsx` and `jszip`, loaded only when exporting. Only `finance/review-excel.ts` may import `excel-document.ts`, lazily. `finance/excel-format.ts` describes the file: a change to it needs a new format version. Install `xlsx` from the SheetJS CDN, not the npm registry (see `README.md`).
+- Excel (Finance Review): `xlsx` and `jszip`, loaded only when exporting. The import (`excel-reader.ts`) uses neither: SheetJS has no limit on what a file unpacks to, and changes `\r\n` in text. Only `finance/review-excel.ts` may import `excel-document.ts` and `excel-reader.ts`, lazily. `finance/excel-format.ts` describes the file: a change to it needs a new format version. Install `xlsx` from the SheetJS CDN, not the npm registry (see `README.md`).
 - Saved data goes in PostgreSQL, not browser `localStorage`.
 - Sign-in: Google only, through Spring Security (`docs/adr/0003-google-sign-in-only.md`). Not added yet.
 - UI test and format: Vitest, jsdom, Prettier.

@@ -1,0 +1,55 @@
+<h2 class="title is-4" id="excel-title" tabindex="-1">Import “{{ contents().fileName }}”</h2>
+
+<div class="buttons">
+  @if (!contents().problems.length) {
+    <button
+      type="button"
+      class="button is-primary"
+      [class.is-loading]="busy()"
+      [attr.aria-disabled]="busy()"
+      (click)="accepted.emit()"
+    >
+      Accept
+    </button>
+  }
+  <button type="button" class="button" [attr.aria-disabled]="busy()" (click)="cancelled.emit()">
+    Go back
+  </button>
+</div>
+
+@if (contents().problems.length) {
+  <div class="notification is-danger" role="alert">
+    <p class="block">
+      This file can’t be imported yet. Correct this in Excel, save the file, and choose it again.
+    </p>
+    <ul>
+      @for (problem of contents().problems; track $index) {
+        <li>{{ problem }}</li>
+      }
+      @if (contents().moreProblems; as count) {
+        <li>And {{ count }} more.</li>
+      }
+    </ul>
+  </div>
+} @else {
+  <p class="block">
+    Accept creates a new Review with what is below. Your other Reviews stay as they are.
+  </p>
+  @if (contents().notices.length) {
+    <div class="notification is-warning">
+      @for (notice of contents().notices; track $index) {
+        <p>{{ notice }}</p>
+      }
+      @if (contents().moreNotices; as count) {
+        <p>And {{ count }} more.</p>
+      }
+    </div>
+  }
+  <dl class="block">
+    <dt>Name</dt>
+    <dd>{{ review().name }}</dd>
+    <dt>Months</dt>
+    <dd>{{ review().startMonth }} to {{ review().endMonth }}</dd>
+  </dl>
+  <app-review-overview class="block" [review]="review()" [steps]="review().steps" />
+}

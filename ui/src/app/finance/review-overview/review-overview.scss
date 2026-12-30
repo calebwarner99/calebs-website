@@ -1,0 +1,31 @@
+:host {
+  display: block;
+}
+
+.notes {
+  white-space: pre-wrap;
+}
+
+[role='img'] {
+  display: inline-block;
+  width: 1.25rem;
+}
+
+dl {
+  max-width: 24rem;
+
+  > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-block: 0.25rem;
+  }
+}
+
+dt {
+  min-width: 0;
+}
+
+dd {
+  flex: none;
+}

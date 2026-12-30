@@ -1,6 +1,7 @@
-import { Component, DestroyRef, inject, input, output, signal } from '@angular/core';
+import { Component, input, output, viewChild } from '@angular/core';
 import { CsvChoices, EarlierChoices } from '../csv-choices';
-import { readSpending, Spending, UnusableCsv } from './csv-spending';
+import { FileImport } from '../file-import/file-import';
+import { readSpending, Spending } from './csv-spending';
 
 /** What a CSV has, and what was chosen for its names before. */
 export interface CsvContents {
@@ -10,44 +11,25 @@ export interface CsvContents {
 
 /** Reads a CSV that is chosen here, or dropped on the Step. The file never leaves the browser. */
 @Component({
+  imports: [FileImport],
   selector: 'app-csv-import',
-  styleUrl: './csv-import.scss',
   templateUrl: './csv-import.html',
 })
 export class CsvImport {
-  private readonly destroyRef = inject(DestroyRef);
+  private readonly fileImport = viewChild.required<FileImport<CsvContents>>(FileImport);
 
   readonly choices = input.required<CsvChoices>();
+  /** Whether a file is being dragged above the Step. */
+  readonly dragging = input(false);
   /** Never after the visitor went elsewhere. */
   readonly read = output<CsvContents>();
 
-  protected readonly reading = signal(false);
-  protected readonly problem = signal('');
-  /** The latest file. One from before it is no longer of interest. */
-  private latest = 0;
+  protected readonly reader = async (file: File): Promise<CsvContents> => {
+    const spending = await readSpending(file);
+    return { spending, earlier: await this.choices().load() };
+  };
 
-  protected pick(input: HTMLInputElement) {
-    void this.open([...input.files!]);
-    // Or picking the same file again, after correcting it, would do nothing.
-    input.value = '';
-  }
-
-  async open(files: File[]) {
-    if (!files.length) return;
-    const number = ++this.latest;
-    const isLatest = () => number === this.latest && !this.destroyRef.destroyed;
-    this.problem.set('');
-    this.reading.set(true);
-    try {
-      if (files.length > 1) throw new UnusableCsv('Choose one file at a time.');
-      const spending = await readSpending(files[0]);
-      const earlier = await this.choices().load();
-      if (isLatest()) this.read.emit({ spending, earlier });
-    } catch (error) {
-      if (!(error instanceof UnusableCsv)) throw error;
-      if (isLatest()) this.problem.set(`Could not import “${files[0].name}”. ${error.message}`);
-    } finally {
-      if (isLatest()) this.reading.set(false);
-    }
+  open(files: File[]) {
+    return this.fileImport().open(files);
   }
 }

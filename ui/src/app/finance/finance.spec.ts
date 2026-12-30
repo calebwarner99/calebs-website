@@ -2155,6 +2155,27 @@ describe('Finance Review', () => {
         expect(failure()).toBeUndefined();
       });
 
+      it('says that a Review too large to import again is exported all the same', async () => {
+        const review = newReview(JANUARY);
+        review.assets = Array.from({ length: 2001 }, (_, i) => ({ name: `${i}`, amount: null }));
+        const { values } = await exportFile(review);
+        expect(values('Net Worth')[2001]).toEqual(['2000', null]);
+        expect(failure()).toContain(
+          'This file can’t be imported here again: It has over 2,000 Assets',
+        );
+      });
+
+      it('says so when it could not check that the file can be imported again', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.stubGlobal('DecompressionStream', undefined);
+        const { values } = await exportFile(newReview(JANUARY));
+        vi.unstubAllGlobals();
+        expect(values('Net Worth')[0]).toEqual(['Asset', 'Amount']);
+        expect(failure()).toBe(
+          `Downloaded “${FILE}”. It could not be checked whether this file can be imported here again.`,
+        );
+      });
+
       it('says that a name too long for Excel is cut off', async () => {
         const review = newReview(JANUARY);
         review.assets[0].name = 'x'.repeat(40_000);
