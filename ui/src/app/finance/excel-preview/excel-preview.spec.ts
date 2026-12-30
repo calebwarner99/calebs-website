@@ -948,7 +948,7 @@ describe('Excel import', () => {
 
     it('a small file that unpacks to an enormous one', async () => {
       const file = await rewritten({
-        'xl/worksheets/sheet1.xml': (xml) => xml + ' '.repeat(30_000_000),
+        'xl/worksheets/sheet1.xml': (xml) => xml + ' '.repeat(11_000_000),
       });
       expect(file.size).toBeLessThan(100_000);
       expect(await refusal(file)).toContain('over 10 MB once it is unpacked');
@@ -1031,19 +1031,23 @@ describe('Excel import', () => {
     expect((await accept()).steps[5].notes).toBe('Two\nlines' + 'More'.repeat(60));
   });
 
-  it('refuses many thousands of Steps at once', async () => {
-    const rows = ['CHECKLIST', 'SUMMARY'].map((kind) =>
-      `<row><c/><c t="str"><v>${kind}</v></c><c t="str"><v>A</v></c></row>`.repeat(50_000),
-    );
-    const file = await rewritten({
-      'xl/worksheets/sheet5.xml': (xml) =>
-        xml.replace('</sheetData>', `${rows.join('')}</sheetData>`),
+  it('reads no further than the most Steps there can be', async () => {
+    const review = sample();
+    review.steps.push(...Array.from({ length: 200 }, () => step('NOTES', 'Too many')));
+    review.steps.push(step('NOTES', 'Not reached'));
+    const file = asFile(await bytesOf(review));
+    const read = new Set<string>();
+    const { test } = RegExp.prototype;
+    // Every title that is read is checked for something to see in it.
+    vi.spyOn(RegExp.prototype, 'test').mockImplementation(function (this: RegExp, text) {
+      read.add(text);
+      return test.call(this, text);
     });
     await open();
-    const start = performance.now();
     await choose(file);
     expect(alert()).toContain('over 200 Steps');
-    expect(performance.now() - start).toBeLessThan(5000);
+    expect(read).toContain('Too many');
+    expect(read).not.toContain('Not reached');
   });
 
   it('claims to have imported only what is saved', async () => {
@@ -1083,8 +1087,8 @@ describe('Excel import', () => {
       }),
       await rewritten(
         withData(
-          cells(16_000, inline('Item')).replace('</row>', '') +
-            inline('Done').repeat(16_000) +
+          cells(8200, inline('Item')).replace('</row>', '') +
+            inline('Done').repeat(8200) +
             '</row>',
         ),
       ),
@@ -1122,7 +1126,7 @@ describe('Excel import', () => {
       '</Relationships>',
       `<Relationship Id="mine" Type="${type}" Target="worksheets/mine.xml"/>`,
     );
-    zip.file('xl/worksheets/mine.xml', '<row><c><v>1</v></c></row>'.repeat(1_000_000));
+    zip.file('xl/worksheets/mine.xml', '<row><c><v>1</v></c></row>'.repeat(420_000));
     const file = await zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' });
     expect(await importFile(asFile(file))).toEqual(savedForm(sample()));
   });
