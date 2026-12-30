@@ -1,0 +1,22 @@
+# The disposable test database, for `dev.cmd test`, the E2E tests and AI agents. Its data is fake and is
+# lost when the container stops. A project of its own, so that no command here can reach the personal
+# database in docker-compose.yml. COMPOSE_PROJECT_NAME would win over the name, so pass
+# `-p calebs-website-test` too.
+name: calebs-website-test
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: test
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
+    ports:
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1"]
+      interval: 2s
+      retries: 30
+    # In memory. Without it, the image would create an unnamed volume.
+    tmpfs:
+      - /var/lib/postgresql

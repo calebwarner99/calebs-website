@@ -1,0 +1,19 @@
+<!-- No inputmode: the number pads of some phones have no minus sign. -->
+<input
+  #field
+  class="input"
+  autocomplete="off"
+  [class.is-danger]="error()"
+  [attr.aria-invalid]="!!error()"
+  [attr.aria-describedby]="error() ? fieldId() + '-error' : null"
+  [attr.aria-label]="label()"
+  [id]="fieldId()"
+  [value]="text()"
+  (focus)="startEditing(field)"
+  (beforeinput)="block($event)"
+  (input)="edit(field.value)"
+  (blur)="stopEditing(field)"
+/>
+@if (error()) {
+  <p class="help is-danger" role="alert" [id]="fieldId() + '-error'">{{ error() }}</p>
+}

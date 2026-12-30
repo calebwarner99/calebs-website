@@ -1,0 +1,37 @@
+<h2 class="title is-4">{{ title() }}</h2>
+<form autocomplete="off" novalidate (submit)="submit(); $event.preventDefault()">
+  @for (field of fields(); track field.id; let i = $index) {
+    <div class="field">
+      <label class="label" [for]="field.id">{{ field.label }}</label>
+      <div class="control">
+        <input
+          class="input"
+          [type]="field.type"
+          [class.is-danger]="errors()[i]"
+          [attr.aria-invalid]="!!errors()[i]"
+          [attr.aria-describedby]="errors()[i] ? field.id + '-error' : null"
+          [id]="field.id"
+          [formField]="field.field"
+        />
+      </div>
+      @if (errors()[i]) {
+        <p class="help is-danger" role="alert" [id]="field.id + '-error'">{{ errors()[i] }}</p>
+      }
+    </div>
+  }
+  <div class="buttons">
+    <button
+      type="submit"
+      class="button is-primary"
+      [class.is-loading]="busy()"
+      [attr.aria-disabled]="busy()"
+    >
+      {{ submitLabel() }}
+    </button>
+    @if (cancellable()) {
+      <button type="button" class="button" [attr.aria-disabled]="busy()" (click)="cancel()">
+        Cancel
+      </button>
+    }
+  </div>
+</form>

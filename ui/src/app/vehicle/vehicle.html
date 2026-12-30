@@ -1,1 +1,227 @@
-<p>vehicle works!</p>
+<h1 class="title">Vehicle Report</h1>
+
+<form autocomplete="off">
+  @if (savingAvailable) {
+    <app-vehicle-profiles class="block" [entries]="form().value()" (fill)="fill($event)" />
+  }
+
+  <section class="block" aria-labelledby="maintenance">
+    <h2 class="title is-4" id="maintenance">Maintenance</h2>
+    <div class="columns">
+      <div class="column">
+        <app-date-field
+          label="Maintenance date"
+          fieldId="maintenance-date"
+          [field]="form.maintenance.date"
+        />
+      </div>
+      <div class="column">
+        <div class="field">
+          <label class="label" for="odometer">Odometer</label>
+          <div class="control">
+            <input class="input" id="odometer" [formField]="form.maintenance.odometer" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="owner">
+    <h2 class="title is-4" id="owner">Owner</h2>
+    <div class="columns is-multiline">
+      @for (field of ownerFields; track field.key) {
+        <div class="column is-4">
+          <div class="field">
+            <label class="label" [for]="'owner-' + field.key">{{ field.label }}</label>
+            <div class="control">
+              <input
+                class="input"
+                [type]="field.type"
+                [id]="'owner-' + field.key"
+                [autocomplete]="field.autocomplete"
+                [formField]="form.owner[field.key]"
+              />
+            </div>
+          </div>
+        </div>
+      }
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="vehicle">
+    <h2 class="title is-4" id="vehicle">Vehicle</h2>
+    <div class="columns is-multiline">
+      @for (field of vehicleFields; track field.key) {
+        <div class="column is-4">
+          <div class="field">
+            <label class="label" [for]="'vehicle-' + field.key">{{ field.label }}</label>
+            <div class="control">
+              <input
+                class="input"
+                [id]="'vehicle-' + field.key"
+                [formField]="form.vehicle[field.key]"
+              />
+            </div>
+          </div>
+        </div>
+      }
+    </div>
+  </section>
+
+  <section #servicesSection class="block" aria-labelledby="services">
+    <h2 class="title is-4" id="services">Services</h2>
+    @for (service of form.services; track $index; let i = $index) {
+      <div class="box" role="group" [attr.aria-label]="'Service ' + (i + 1)">
+        <div class="columns">
+          <div class="column">
+            <app-growing-text
+              label="Service description"
+              [fieldId]="'service-description-' + i"
+              [field]="service.description"
+            />
+          </div>
+          <div class="column">
+            <app-growing-text
+              label="Notes"
+              [fieldId]="'service-notes-' + i"
+              [field]="service.notes"
+            />
+          </div>
+          <div class="column is-narrow remove">
+            <button type="button" class="button" (click)="remove('services', i, servicesSection)">
+              Remove
+            </button>
+          </div>
+        </div>
+      </div>
+    }
+    <button type="button" class="button add" (click)="addService()">Add another</button>
+  </section>
+
+  <section #partsSection class="block" aria-labelledby="parts">
+    <h2 class="title is-4" id="parts">Parts</h2>
+    @for (part of form.parts; track $index; let i = $index) {
+      <div class="box" role="group" [attr.aria-label]="'Part ' + (i + 1)">
+        <div class="columns is-multiline">
+          <div class="column is-6">
+            <app-growing-text
+              label="Part name/detail"
+              [fieldId]="'part-name-' + i"
+              [field]="part.name"
+            />
+          </div>
+          <div class="column is-6">
+            <app-growing-text label="Notes" [fieldId]="'part-notes-' + i" [field]="part.notes" />
+          </div>
+          @for (field of amountFields; track field.key) {
+            <div class="column">
+              <app-amount-field
+                [label]="field.label"
+                [fieldId]="'part-' + field.key + '-' + i"
+                [field]="part[field.key]"
+              />
+            </div>
+          }
+          <div class="column">
+            <p class="label">Line total</p>
+            <p class="line-total">{{ formatCents(lineTotal(part().value())) }}</p>
+          </div>
+          <div class="column is-narrow remove">
+            <button type="button" class="button" (click)="remove('parts', i, partsSection)">
+              Remove
+            </button>
+          </div>
+        </div>
+      </div>
+    }
+    @if (form.taxes.added().value()) {
+      <div class="box" role="group" aria-label="Taxes">
+        <div class="columns">
+          <div class="column">
+            <app-amount-field label="Tax rate (%)" fieldId="tax-rate" [field]="form.taxes.rate" />
+          </div>
+          <div class="column is-narrow remove-taxes">
+            <button type="button" class="button" (click)="removeTaxes(partsSection)">Remove</button>
+          </div>
+        </div>
+      </div>
+    }
+    <div class="block totals">
+      @for (total of totals(); track $index) {
+        <p>
+          <strong>{{ total.label }}: {{ formatCents(total.cents) }}</strong>
+        </p>
+      }
+    </div>
+    <div class="buttons">
+      <button type="button" class="button add" (click)="addPart()">Add another</button>
+      @if (!form.taxes.added().value()) {
+        <button type="button" class="button add-taxes" (click)="addTaxes()">Add taxes</button>
+      }
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="signature">
+    <h2 class="title is-4" id="signature">Signature</h2>
+    <div class="columns">
+      <div class="column">
+        <div class="field">
+          <label class="label" for="signature-text">Signature text</label>
+          <div class="control">
+            <input class="input signature" id="signature-text" [formField]="form.signature.text" />
+          </div>
+        </div>
+      </div>
+      <div class="column">
+        <app-date-field
+          label="Signature date"
+          fieldId="signature-date"
+          [field]="form.signature.date"
+        />
+      </div>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="attachments">
+    <h2 class="title is-4" id="attachments">Attachments</h2>
+    <app-attachments [(attachments)]="attachments" [(rejections)]="rejections" />
+  </section>
+
+  @if (blocked() && form().invalid()) {
+    <p class="notification is-danger" role="alert">
+      Correct the fields marked in red, then generate the Report again.
+    </p>
+  }
+  @if (failed()) {
+    <p class="notification is-danger" role="alert">
+      Could not generate the Report. Check your connection and try again.
+    </p>
+  }
+
+  @if (unreadable().length) {
+    <div class="notification is-danger" role="alert">
+      <p>
+        Could not generate the Report. These Attachments are damaged, are protected by a password or
+        restrictions, or hold a form that can't be shown. Remove them, then try again:
+      </p>
+      @for (file of unreadable(); track file) {
+        <p>
+          <strong>{{ file.name }}</strong>
+        </p>
+      }
+    </div>
+  }
+
+  <div class="buttons">
+    <button
+      type="button"
+      class="button is-primary"
+      [class.is-loading]="generating()"
+      [attr.aria-disabled]="generating()"
+      (click)="generate()"
+    >
+      Generate Report
+    </button>
+    <button type="button" class="button" (click)="clear()">Clear form</button>
+  </div>
+</form>

@@ -10,6 +10,6 @@
 } @else if (resource().error()) {
   <div class="notification is-danger" role="alert">
     <p class="block">{{ failedMessage() }}</p>
-    <button type="button" class="button" (click)="resource().reload()">Retry</button>
+    <button type="button" class="button" (click)="retry()">Retry</button>
   </div>
 }

@@ -1,0 +1,16 @@
+@use '../../file-drop';
+
+:host {
+  display: block;
+}
+
+.drop-area {
+  margin-top: 1.5rem;
+}
+
+.notification {
+  margin-top: 0.75rem;
+  // Clear of what is stuck to the bottom of the Applet.
+  scroll-margin-block: 1rem 12rem;
+  overflow-wrap: anywhere;
+}

@@ -10,12 +10,27 @@
 // one line per part in use
 @forward 'bulma/sass/base';
 @forward 'bulma/sass/elements/block';
+@forward 'bulma/sass/elements/box';
 @forward 'bulma/sass/elements/button';
+@forward 'bulma/sass/elements/icon';
 @forward 'bulma/sass/elements/loader';
 @forward 'bulma/sass/elements/notification';
 @forward 'bulma/sass/elements/title';
 @forward 'bulma/sass/components/navbar';
+@forward 'bulma/sass/form/file';
+@forward 'bulma/sass/form/input-textarea';
+// The colors are not in use, and take 4 kB.
+@forward 'bulma/sass/form/select' with (
+  $select-colors: ()
+);
+@forward 'bulma/sass/form/tools';
+@forward 'bulma/sass/grid/columns';
 @forward 'bulma/sass/layout/section';
+
+// Bulma lets clicks through a loading button, and one on what is behind it would take its focus.
+.button.is-loading {
+  pointer-events: auto;
+}
 
 // required: gives CSS variables their values. Light holds the base values, dark overrides the colors.
 // Importing all themes instead triples the CSS.

@@ -1,0 +1,113 @@
+@use 'bulma/sass/utilities/mixins';
+
+:host {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+// Focused only to bring what is below them into view and to screen readers.
+h1,
+h2 {
+  &:focus {
+    outline: none;
+  }
+}
+
+.picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+
+  .select,
+  select {
+    max-width: 100%;
+  }
+}
+
+ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  list-style: none;
+
+  @include mixins.desktop {
+    flex-direction: column;
+    width: 13rem;
+  }
+
+  li {
+    min-width: 0;
+  }
+
+  .button {
+    justify-content: flex-start;
+    width: 100%;
+    height: auto;
+    white-space: normal;
+    text-align: start;
+  }
+}
+
+.tick {
+  flex: none;
+  width: 1.25rem;
+
+  @include mixins.touch {
+    &:empty {
+      display: none;
+    }
+  }
+}
+
+// In view wherever the visitor is typing, as a failed save must be seen.
+.save-status {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding-block: 0.5rem;
+  background-color: var(--bulma-scheme-main);
+
+  > .button {
+    margin-bottom: 0.25rem;
+  }
+
+  .notification {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 0.75rem;
+    padding: 0.5rem 1rem;
+
+    // Beside the button if possible, to cover little of a phone's screen.
+    p {
+      flex: 1 1 11rem;
+    }
+  }
+}
+
+.invalid {
+  color: var(--bulma-danger-on-scheme);
+}
+
+// Room for what is stuck to the bottom, when moving through fields by keyboard.
+.review {
+  :is(button, h2),
+  ::ng-deep :is(button, input, li, select, textarea) {
+    scroll-margin-block: 1rem 12rem;
+  }
+
+  // Below the list of Steps, this lets even a short Step scroll to the top.
+  @include mixins.touch {
+    > .column:not(nav) {
+      min-height: calc(100vh - 5rem);
+    }
+  }
+}
+
+// Looks as Bulma's disabled controls do, but keeps its focus.
+[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}

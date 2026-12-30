@@ -1,0 +1,13 @@
+@for (item of items(); track item.key) {
+  <label>
+    <input
+      #box
+      type="checkbox"
+      [checked]="item.ticked"
+      (change)="changed.emit({ key: item.key, ticked: box.checked })"
+    />
+    <span>{{ item.name }}</span>
+  </label>
+} @empty {
+  <p>This Checklist has no items.</p>
+}

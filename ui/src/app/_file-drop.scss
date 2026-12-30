@@ -1,0 +1,21 @@
+// For a component with FileDrop, whose template has a "drop-area" with a file picker in it.
+@use 'bulma/sass/utilities/css-variables' as cv;
+
+.drop-area {
+  border: 2px dashed cv.getVar('border');
+}
+
+:host(.dragging) .drop-area {
+  border-color: cv.getVar('link');
+}
+
+// Or it would cut off the outline below.
+.file-label {
+  overflow: visible;
+}
+
+// The input itself is invisible.
+.file-input:focus-visible + .file-cta {
+  outline: 2px solid cv.getVar('link');
+  outline-offset: 2px;
+}

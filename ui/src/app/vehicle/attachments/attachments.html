@@ -1,0 +1,42 @@
+<div class="box drop-area">
+  <div class="file">
+    <label class="file-label">
+      <input
+        #picker
+        class="file-input"
+        type="file"
+        multiple
+        accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
+        aria-describedby="attachments-help"
+        (change)="pick(picker)"
+      />
+      <span class="file-cta">Choose files</span>
+    </label>
+  </div>
+  <p id="attachments-help">
+    Or drop them here. JPG, PNG, WEBP, GIF or PDF, up to 10 MB each and 30 MB in total. They follow
+    the Report in this order.
+  </p>
+</div>
+<ul class="block" aria-live="polite" aria-label="Attachments">
+  @for (attachment of attachments(); track attachment) {
+    <li>
+      <span class="name">{{ attachment.name }} ({{ formatSize(attachment.size) }})</span>
+      <button
+        type="button"
+        class="button"
+        [attr.aria-label]="'Remove ' + attachment.name"
+        (click)="remove($index)"
+      >
+        Remove
+      </button>
+    </li>
+  }
+</ul>
+@if (rejections().length) {
+  <div class="notification is-danger" role="alert">
+    @for (rejection of rejections(); track $index) {
+      <p>{{ rejection }}</p>
+    }
+  </div>
+}

@@ -10,6 +10,16 @@
             "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/pr-checks-reminder.mjs"]
           }
         ]
+      },
+      {
+        "matcher": "Bash|PowerShell|Monitor|Read|Edit|Write|NotebookEdit|Glob|Grep|WebFetch|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/personal-data-guard.mjs"]
+          }
+        ]
       }
     ]
   }

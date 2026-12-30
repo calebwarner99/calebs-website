@@ -27,8 +27,14 @@
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "Roboto-{Regular,Medium}.ttf",
+                "input": "node_modules/pdfmake/build/fonts/Roboto",
+                "output": "fonts/roboto"
               }
             ],
+            "allowedCommonJsDependencies": ["jszip", "pdfmake", "pako", "@pdf-lib/upng"],
             "styles": ["src/styles.scss"]
           },
           "configurations": {

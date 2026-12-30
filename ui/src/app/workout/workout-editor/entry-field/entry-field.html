@@ -1,0 +1,18 @@
+<div class="field">
+  <label class="label" [for]="fieldId()">{{ label() }}</label>
+  <div class="control">
+    <input
+      class="input"
+      autocomplete="off"
+      [attr.inputmode]="inputMode()"
+      [class.is-danger]="error()"
+      [attr.aria-invalid]="!!error()"
+      [attr.aria-describedby]="error() ? fieldId() + '-error' : null"
+      [id]="fieldId()"
+      [formField]="field()"
+    />
+  </div>
+  @if (error()) {
+    <p class="help is-danger" [id]="fieldId() + '-error'">{{ error() }}</p>
+  }
+</div>

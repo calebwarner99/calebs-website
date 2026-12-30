@@ -1,0 +1,17 @@
+label {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  width: fit-content;
+  padding-block: 0.5rem;
+  cursor: pointer;
+}
+
+input {
+  flex: none;
+  accent-color: var(--bulma-primary);
+}
+
+span {
+  min-width: 0;
+}

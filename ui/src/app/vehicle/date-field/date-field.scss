@@ -1,0 +1,17 @@
+.input {
+  // The picker follows this, not the page's theme.
+  color-scheme: dark;
+
+  // The button beside the field takes its place.
+  &::-webkit-calendar-picker-indicator {
+    display: none;
+  }
+}
+
+svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+}

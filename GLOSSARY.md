@@ -18,6 +18,17 @@ _Avoid_: landing page, homepage
 A person whose private data the site keeps separate from everyone else's. Local mode has exactly one.
 _Avoid_: account, member
 
+**Local mode**:
+The site running on the user's own machine with saving of private data turned on and no sign-in. Off unless turned on.
+_Avoid_: dev mode, offline mode
+
+**Personal database**:
+The database on the maintainer's machine that holds their real private data. Never used by tests or AI agents.
+_Avoid_: local database, dev database
+
+**Test database**:
+The disposable database with fake data that tests and AI agents use.
+
 **Sign in**:
 To prove which user you are, so that the public site can save your private data.
 _Avoid_: log in, login
@@ -58,6 +69,10 @@ _Avoid_: budget
 **Actual**:
 The amount spent in a bucket over a review's months.
 _Avoid_: spent
+
+**CSV mapping**:
+What a user chose for a name in a CSV that no bucket has: the bucket it goes to, or to ignore it. It is remembered across reviews.
+_Avoid_: rule, alias
 
 **Checklist**:
 A step listing reminders to tick off. A review can have several, each with its own title.

@@ -1,0 +1,13 @@
+<app-file-import
+  title="Import from a CSV"
+  fieldId="csv-file"
+  label="Choose a CSV"
+  accept=".csv,text/csv"
+  [class.dragging]="dragging()"
+  [reader]="reader"
+  (read)="read.emit($event)"
+>
+  Or drop it on this Step. It needs an Amount column, and one for the Bucket or Category. You see
+  the totals first, before anything changes. The file is read in your browser, and never sent or
+  stored.
+</app-file-import>

@@ -1,0 +1,6 @@
+<div class="field">
+  <label class="label" [for]="fieldId()">{{ label() }}</label>
+  <div class="control" [attr.data-text]="field()().value()">
+    <textarea class="textarea" rows="1" [id]="fieldId()" [formField]="field()"></textarea>
+  </div>
+</div>

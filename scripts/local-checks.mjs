@@ -12,6 +12,8 @@ if (existsSync(new URL('.env', root))) process.loadEnvFile(new URL('.env', root)
 // `npx --no` fails on a missing package instead of downloading it.
 // `minutes` only catches a hang, so it is far above a normal run: 5 unless set.
 const checks = [
+  { name: 'hooks', directory: '.', command: 'node --test ".claude/hooks/*.test.mjs"' },
+  { name: 'backups', directory: '.', command: 'node --test "scripts/backups/*.test.mjs"' },
   // Fails when package-lock.json is out of step with package.json. Installs nothing.
   { name: 'lockfile-ui', directory: 'ui', command: 'npm ci --dry-run --ignore-scripts' },
   { name: 'lockfile-e2e', directory: 'e2e', command: 'npm ci --dry-run --ignore-scripts' },
@@ -46,6 +48,11 @@ const checks = [
     command: 'npx --no -- playwright test --forbid-only',
     // Above Playwright's own 5 minute wait for the backend, which says more when it gives up.
     minutes: 10,
+  },
+  {
+    name: 'e2e-production',
+    directory: 'e2e',
+    command: 'npx --no -- playwright test --config playwright.production.config.ts --forbid-only',
   },
   {
     name: 'image',

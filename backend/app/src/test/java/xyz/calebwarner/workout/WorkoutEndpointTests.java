@@ -13,6 +13,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import xyz.calebwarner.TestDatabase;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.everyItem;
@@ -32,13 +34,28 @@ class WorkoutEndpointTests {
     @Autowired
     private JdbcClient jdbc;
 
+    @Autowired
+    private Workouts workouts;
+
     @Test
     void listsTheSeededWorkout() throws Exception {
         mvc.perform(get("/workout/workouts"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].name", contains("Abs")))
                 .andExpect(jsonPath("$[0].id").isNumber())
+                .andExpect(jsonPath("$[0].totalSeconds").value(600))
+                .andExpect(jsonPath("$[0].builtIn").value(true))
                 .andExpect(jsonPath("$[0].exercises").doesNotExist());
+    }
+
+    @Test
+    @Transactional
+    void showsNobodyTheWorkoutsOfAUser() throws Exception {
+        long user = jdbc.sql("INSERT INTO site_user DEFAULT VALUES RETURNING id").query(Long.class).single();
+        long id = workouts.create(user, new Workout("Not yours", List.of(new Exercise("Squat", 30))));
+
+        mvc.perform(get("/workout/workouts")).andExpect(jsonPath("$[*].name", contains("Abs")));
+        mvc.perform(get("/workout/workouts/{id}", id)).andExpect(status().isNotFound());
     }
 
     @Test

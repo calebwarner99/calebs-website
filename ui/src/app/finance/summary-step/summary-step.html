@@ -1,0 +1,13 @@
+<button
+  type="button"
+  class="button block"
+  [class.is-loading]="exporting()"
+  [attr.aria-disabled]="disabled()"
+  (click)="exported.emit()"
+>
+  Export to Excel
+</button>
+<app-review-overview [review]="review()" [steps]="steps()" />
+@if (!steps().length) {
+  <p>This Review has no other Steps to sum up.</p>
+}

@@ -1,5 +1,7 @@
 # Local development only. Credentials come from .env (see .env.example).
 services:
+  # The personal database, with real private data. Tests use docker-compose.test.yml instead.
+  # Renaming this service, its volume or this folder would leave the data behind.
   postgres:
     image: postgres:18
     environment:

@@ -1,24 +1,111 @@
 @if (list.isLoading() || list.error()) {
   <app-load-status [resource]="list" failedMessage="Could not load the Workouts." />
-} @else if (list.hasValue()) {
-  @if (list.value().length === 0) {
-    <p>There are no Workouts yet.</p>
-  } @else if (selectedId() === undefined) {
+} @else if (view(); as shown) {
+  @if (shown.kind === 'list') {
     <h1 class="title">Workouts</h1>
-    <div class="buttons">
-      @for (summary of list.value(); track summary.id) {
-        <button type="button" class="button" (click)="selectedId.set(summary.id)">
-          {{ summary.name }}
-        </button>
-      }
-    </div>
-  } @else {
-    @if (several() && onStartScreen()) {
-      <button type="button" class="button block" (click)="selectedId.set(undefined)">
-        All Workouts
+    @if (savingAvailable) {
+      <button
+        type="button"
+        class="button is-primary block"
+        id="new-workout"
+        [attr.aria-disabled]="deletingId() !== undefined"
+        (click)="edit({ kind: 'new' })"
+      >
+        New Workout
       </button>
+      <p class="block" role="status">{{ notice() }}</p>
     }
-    @if (workout.isLoading() || workout.error()) {
+    @for (group of groups(); track group.title) {
+      <section class="block" [attr.aria-label]="group.title">
+        <h2 class="title is-4">{{ group.title }}</h2>
+        @for (summary of group.workouts; track summary.id) {
+          <div class="box workout" role="group" [attr.aria-label]="summary.name">
+            <div class="about">
+              <p>
+                <strong>{{ summary.name }}</strong>
+              </p>
+              @if (summary.totalSeconds !== undefined) {
+                <p>{{ formatTime(summary.totalSeconds) }}</p>
+              }
+            </div>
+            <div class="buttons">
+              <button
+                type="button"
+                class="button"
+                [id]="'start-' + summary.id"
+                [attr.aria-label]="'Start ' + summary.name"
+                (click)="start(summary.id)"
+              >
+                Start
+              </button>
+              @if (group.own) {
+                <button
+                  type="button"
+                  class="button"
+                  [id]="'edit-' + summary.id"
+                  [attr.aria-disabled]="deletingId() !== undefined"
+                  [attr.aria-label]="'Edit ' + summary.name"
+                  (click)="edit({ kind: 'edit', id: summary.id })"
+                >
+                  Edit
+                </button>
+              }
+              @if (savingAvailable) {
+                <button
+                  type="button"
+                  class="button"
+                  [id]="'copy-' + summary.id"
+                  [attr.aria-disabled]="deletingId() !== undefined"
+                  [attr.aria-label]="'Copy ' + summary.name"
+                  (click)="edit({ kind: 'copy', id: summary.id })"
+                >
+                  Copy
+                </button>
+              }
+              @if (group.own) {
+                <button
+                  type="button"
+                  class="button"
+                  [class.is-loading]="deletingId() === summary.id"
+                  [id]="'delete-' + summary.id"
+                  [attr.aria-disabled]="deletingId() !== undefined"
+                  [attr.aria-label]="'Delete ' + summary.name"
+                  (click)="delete(summary)"
+                >
+                  Delete
+                </button>
+              }
+            </div>
+            @if (failedId() === summary.id) {
+              <p class="notification is-danger failure" role="alert">
+                Could not delete “{{ summary.name }}”. Try again.
+              </p>
+            }
+          </div>
+        } @empty {
+          <p>You have no Workouts of your own yet. Create one, or copy a built-in one.</p>
+        }
+      </section>
+    } @empty {
+      <p>There are no Workouts yet.</p>
+    }
+  } @else if (draft(); as draft) {
+    <app-workout-editor
+      [workout]="draft"
+      [id]="editedId()"
+      (saved)="keep($event)"
+      (gone)="forget($event)"
+      (cancelled)="showList()"
+    />
+  } @else {
+    @if (onStartScreen()) {
+      <button type="button" class="button block" (click)="showList()">All Workouts</button>
+    }
+    @if (missing()) {
+      <p class="notification is-danger" role="alert">
+        This Workout no longer exists. It was deleted somewhere else.
+      </p>
+    } @else if (workout.isLoading() || workout.error()) {
       <app-load-status [resource]="workout" failedMessage="Could not load the Workout." />
     } @else if (workout.hasValue()) {
       <app-workout-run [name]="workout.value().name" [exercises]="workout.value().exercises" />

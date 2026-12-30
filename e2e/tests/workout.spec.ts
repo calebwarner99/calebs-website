@@ -22,9 +22,9 @@ test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: START });
   await page.goto('/workout');
 
-  // A local database may hold more Workouts than the seeded one.
+  // Other tests may have saved Workouts of their own by now, and then the list comes first.
   const start = page.getByRole('button', { name: 'Start Workout' });
-  const abs = page.getByRole('button', { name: 'Abs', exact: true });
+  const abs = page.getByRole('button', { name: 'Start Abs', exact: true });
   await expect(start.or(abs)).toBeVisible();
   if (await abs.isVisible()) await abs.click();
   await expect(start).toBeVisible();

@@ -1,0 +1,39 @@
+@use 'bulma/sass/utilities/mixins';
+
+:host {
+  overflow-wrap: anywhere;
+}
+
+.workout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+// Lets a long name wrap rather than widen the page.
+.about {
+  min-width: 0;
+}
+
+.failure {
+  flex-basis: 100%;
+}
+
+// Tighter than Bulma's, so that all four buttons fit beside each other.
+@include mixins.mobile {
+  .buttons {
+    gap: 0.5rem;
+  }
+
+  .workout .button {
+    padding-inline: 0.75em;
+  }
+}
+
+// Looks as Bulma's disabled controls do, but keeps its focus.
+[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}

@@ -1,0 +1,19 @@
+<div class="field">
+  <label class="label" [for]="fieldId()">{{ label() }}</label>
+  <div class="control">
+    <input
+      class="input"
+      inputmode="decimal"
+      [class.is-danger]="field()().invalid()"
+      [attr.aria-invalid]="field()().invalid()"
+      [attr.aria-describedby]="field()().invalid() ? fieldId() + '-error' : null"
+      [id]="fieldId()"
+      [formField]="field()"
+    />
+  </div>
+  @for (error of field()().errors(); track error.kind) {
+    <p class="help is-danger" role="alert" [id]="fieldId() + '-error'">
+      {{ error.message }}
+    </p>
+  }
+</div>
